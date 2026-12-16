@@ -1,0 +1,108 @@
+name: Backend microservices CI
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'backend/**'
+      - 'libs/**'
+      - '.github/workflows/backend-microservices.yml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'backend/**'
+      - 'libs/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-ms-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    name: Build và test (Maven)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Cài thư viện dùng chung (libs/fpm-libs)
+        run: mvn -B -ntp -DskipTests -Dmaven.javadoc.skip=true install
+        working-directory: libs/fpm-libs
+
+      - name: Build và chạy test tất cả service
+        run: mvn -B -ntp verify
+        working-directory: backend
+
+      - name: Lưu báo cáo test
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: backend/**/target/surefire-reports/
+          if-no-files-found: ignore
+
+      - name: Lưu file jar cho bước build image
+        uses: actions/upload-artifact@v4
+        with:
+          name: service-jars
+          path: backend/*/target/*.jar
+          retention-days: 1
+
+  docker-images:
+    name: Build image và quét lỗ hổng
+    needs: build-test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - config-server
+          - eureka-server
+          - api-gateway
+          - user-auth-service
+          - wallet-service
+          - transaction-service
+          - reporting-service
+          - notification-service
+          - ocr-service
+          - ai-service
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: service-jars
+          path: backend
+
+      - name: Build image ${{ matrix.service }}
+        run: docker build -t fpm-${{ matrix.service }}:ci backend/${{ matrix.service }}
+
+      - name: Quét lỗ hổng bằng Trivy
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: fpm-${{ matrix.service }}:ci
+          format: table
+          exit-code: '0'
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+
+  compose-config:
+    name: Kiểm tra docker-compose
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: docker compose config
+        working-directory: backend
+        run: |
+          sed 's/<[^>]*>/ci-placeholder/' .env.example > .env
+          docker compose config -q

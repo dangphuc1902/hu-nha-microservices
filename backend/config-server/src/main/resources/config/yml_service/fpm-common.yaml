@@ -1,0 +1,18 @@
+# Shared configuration for all FPM microservices
+kafka:
+  bootstrap-servers: kafka:9092
+
+jwt:
+  secret: ${JWT_SECRET}
+  expiration: 86400000
+
+app:
+  jwt:
+    refreshTokenExpirationMs: 604800000
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://${EUREKA_USER}:${EUREKA_PASS}@eureka-server:8761/eureka/
+  instance:
+    prefer-ip-address: true

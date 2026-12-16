@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Logo Hũ Nhà dùng trong app (splash, đăng nhập): ô vuông bo góc xanh + hình hũ mái nhà trắng. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#12804A"
+        android:pathData="M28,4 H80 C93.3,4 104,14.7 104,28 V80 C104,93.3 93.3,104 80,104 H28 C14.7,104 4,93.3 4,80 V28 C4,14.7 14.7,4 28,4 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,26.5 L79,43.5 L74.6,49.4 L54,35.4 L33.4,49.4 L29,43.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M45,48.5 L63,48.5 L63,52.2 C69.6,54.6 74.5,60.6 74.5,67.8 C74.5,77.2 65.8,83.5 54,83.5 C42.2,83.5 33.5,77.2 33.5,67.8 C33.5,60.6 38.4,54.6 45,52.2 Z M50.2,83.5 L50.2,72.6 C50.2,70.5 51.9,68.8 54,68.8 C56.1,68.8 57.8,70.5 57.8,72.6 L57.8,83.5 Z" />
+</vector>

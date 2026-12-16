@@ -1,0 +1,57 @@
+# ===== Secret: khong bao gio commit =====
+.env
+.env.*
+*.env
+!.env.example
+!.env.template
+*.pem
+*.key
+*.p8
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.mobileprovision
+keystore.properties
+signing.properties
+local.properties
+google-services.json
+GoogleService-Info.plist
+*service-account*.json
+firebase-adminsdk*.json
+credentials*.json
+secrets.*
+*.lic
+backend/fpm-monolith/firebase/
+backend/fpm-monolith/aspose/
+backend/fpm-monolith/aspose_data/
+certbot/
+
+# ===== Build output =====
+target/
+build/
+out/
+.gradle/
+.kotlin/
+node_modules/
+.expo/
+dist/
+web-build/
+
+# ===== Log / crash =====
+*.log
+*.log.*
+logs/
+hs_err_pid*
+replay_pid*
+
+# ===== IDE / OS =====
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+.DS_Store
+Thumbs.db
+

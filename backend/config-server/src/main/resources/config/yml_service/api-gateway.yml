@@ -1,0 +1,176 @@
+spring:
+  application:
+    name: api-gateway
+  
+  cloud:
+    gateway:
+      # Discovery locator cho Eureka
+      discovery:
+        locator:
+          enabled: true
+          lower-case-service-id: true
+      
+      # Route definitions
+      routes:
+        # ============ USER AUTH ROUTES ============
+        - id: user-auth-login
+          uri: lb://user-auth-service
+          predicates:
+            - Path=/api/v1/auth/login
+            - Method=POST
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: authCircuitBreaker
+                fallbackUri: forward:/fallback/auth
+        
+        - id: user-auth-register
+          uri: lb://user-auth-service
+          predicates:
+            - Path=/api/v1/auth/register
+            - Method=POST
+        
+        - id: user-auth-validate
+          uri: lb://user-auth-service
+          predicates:
+            - Path=/api/v1/auth/validate
+          filters:
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: 10
+                redis-rate-limiter.burstCapacity: 20
+        
+        # ============ WALLET ROUTES ============
+        - id: wallet-service
+          uri: lb://wallet-service
+          predicates:
+            - Path=/api/v1/wallets/**
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: walletCircuitBreaker
+            - StripPrefix=0  # Giữ nguyên path
+        
+        - id: categories
+          uri: lb://wallet-service
+          predicates:
+            - Path=/api/v1/categories/**
+
+        # ============ TRANSACTION ROUTES ============
+        - id: transaction-service
+          uri: lb://transaction-service
+          predicates:
+            - Path=/api/v1/transactions/**
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: transactionCircuitBreaker
+
+        # ============ BUDGET & REPORTING ROUTES ============
+        - id: budget-service
+          uri: lb://reporting-service
+          predicates:
+            - Path=/api/v1/budgets/**
+
+        - id: dashboard-service
+          uri: lb://reporting-service
+          predicates:
+            - Path=/api/v1/dashboard/**
+
+        - id: reporting-service
+          uri: lb://reporting-service
+          predicates:
+            - Path=/api/v1/reports/**
+          filters:
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: 5
+                redis-rate-limiter.burstCapacity: 10
+
+        # ============ OCR & AI ROUTES ============
+        - id: ocr-service
+          uri: lb://ocr-service
+          predicates:
+            - Path=/api/v1/ocr/**
+
+        - id: ai-service
+          uri: lb://ai-service
+          predicates:
+            - Path=/api/v1/ai/**
+
+        # ============ USER PROFILE & PREFERENCES ============
+        - id: user-preferences
+          uri: lb://user-auth-service
+          predicates:
+            - Path=/api/v1/users/**
+      
+      # Global CORS configuration
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowed-origins: 
+              - "http://localhost:3000"
+              - "http://localhost:5173"
+            allowed-methods:
+              - GET
+              - POST
+              - PUT
+              - DELETE
+              - OPTIONS
+            allowed-headers: "*"
+            allow-credentials: true
+            max-age: 3600
+      
+      # Default filters
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin
+
+# Eureka Client Configuration
+eureka:
+  client:
+    service-url:
+      defaultZone: http://${EUREKA_USER}:${EUREKA_PASS}@eureka-server:8761/eureka/
+    register-with-eureka: true
+    fetch-registry: true
+  instance:
+    prefer-ip-address: true
+    lease-renewal-interval-in-seconds: 10
+
+# Resilience4j Circuit Breaker
+resilience4j:
+  circuitbreaker:
+    instances:
+      authCircuitBreaker:
+        sliding-window-size: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10000
+        permitted-number-of-calls-in-half-open-state: 3
+      
+      walletCircuitBreaker:
+        sliding-window-size: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10000
+      
+      transactionCircuitBreaker:
+        sliding-window-size: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10000
+
+# Management endpoints
+management:
+  endpoints:
+    web:
+      exposure:
+        # Khong mo endpoint 'gateway': no cho phep them/sua route qua HTTP.
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+server:
+  port: ${GATEWAY_PORT:8080}
+
+logging:
+  level:
+    org.springframework.cloud.gateway: INFO
+    reactor.netty: INFO

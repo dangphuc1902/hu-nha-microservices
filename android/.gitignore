@@ -1,0 +1,62 @@
+*.iml
+.gradle
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+# Test: chi de o may dev, khong dua len GitHub
+/app/src/test/
+/app/src/androidTest/
+
+# Crash log JVM / output build
+hs_err_pid*.log
+replay_pid*.log
+*.log
+build_output.txt
+
+# ============================================================
+# BAO MAT: file chua secret, khong bao gio dua len GitHub
+# ============================================================
+.env
+.env.*
+*.env
+!.env.example
+!.env.template
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+google-services.json
+GoogleService-Info.plist
+*service-account*.json
+firebase-adminsdk*.json
+credentials*.json
+secrets.*
+*.lic
+
+# ============================================================
+# LOG va output build (mvn -X / gradle co the in ca bien moi truong)
+# ============================================================
+*.log
+*.log.*
+logs/
+hs_err_pid*
+replay_pid*
+build_output*.txt
+build.log
+_tree_*.txt
+

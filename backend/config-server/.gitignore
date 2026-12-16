@@ -1,0 +1,77 @@
+HELP.md
+target/
+.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+### STS ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+
+### IntelliJ IDEA ###
+.idea
+*.iws
+*.iml
+*.ipr
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+build/
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+### VS Code ###
+.vscode/
+
+# Log
+logs/
+*.log
+
+# Test: chi de o may dev, khong dua len GitHub
+/src/test/
+
+# ============================================================
+# BAO MAT: file chua secret, khong bao gio dua len GitHub
+# ============================================================
+.env
+.env.*
+*.env
+!.env.example
+!.env.template
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+google-services.json
+GoogleService-Info.plist
+*service-account*.json
+firebase-adminsdk*.json
+credentials*.json
+secrets.*
+*.lic
+
+# ============================================================
+# LOG va output build (mvn -X / gradle co the in ca bien moi truong)
+# ============================================================
+*.log
+*.log.*
+logs/
+hs_err_pid*
+replay_pid*
+build_output*.txt
+build.log
+_tree_*.txt
+

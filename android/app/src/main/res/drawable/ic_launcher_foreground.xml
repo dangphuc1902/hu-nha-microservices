@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hũ Nhà: cái hũ có nắp là mái nhà và một ô cửa. Nằm trong vùng an toàn 66dp của adaptive icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Mái nhà = nắp hũ -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,26.5 L79,43.5 L74.6,49.4 L54,35.4 L33.4,49.4 L29,43.5 Z" />
+    <!-- Thân hũ, khoét ô cửa vòm (evenOdd) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M45,48.5 L63,48.5 L63,52.2 C69.6,54.6 74.5,60.6 74.5,67.8 C74.5,77.2 65.8,83.5 54,83.5 C42.2,83.5 33.5,77.2 33.5,67.8 C33.5,60.6 38.4,54.6 45,52.2 Z M50.2,83.5 L50.2,72.6 C50.2,70.5 51.9,68.8 54,68.8 C56.1,68.8 57.8,70.5 57.8,72.6 L57.8,83.5 Z" />
+</vector>

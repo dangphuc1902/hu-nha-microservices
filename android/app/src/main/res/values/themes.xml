@@ -1,0 +1,4 @@
+<resources>
+
+    <style name="Theme.Fpm_client" parent="Theme.MaterialComponents.Light" />
+</resources>

@@ -1,0 +1,29 @@
+server:
+  port: 8888  # Port mặc định cho Config Server, có thể thay đổi
+
+spring:
+  application:
+    name: config-server
+  cloud:
+    config:
+      server:
+        native:
+          # Cau hinh nam ngay trong repo (thu muc config/). docker-compose mount de sua khong can build lai.
+          search-locations: ${CONFIG_SEARCH_LOCATIONS:classpath:/config/,classpath:/config/yml_service/}
+  profiles:
+    active: native
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info  # Expose endpoints để kiểm tra trạng thái
+
+logging:
+  level:
+    root: INFO
+    org.springframework.cloud: INFO
+  file:
+    name: logs/config-server.log  # Log file (Sử dụng đường dẫn tương đối để chạy được trên Docker)
+  logback:
+    rollingpolicy:
+      max-file-size: 50MB  # Giới hạn kích thước log

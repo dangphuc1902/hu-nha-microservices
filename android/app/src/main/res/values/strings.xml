@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Hũ Nhà</string>
+    <!-- Tên hiện trong Cài đặt > Truy cập thông báo: phải khớp tên app để màn công bố hướng dẫn đúng -->
+    <string name="notification_listener_label">Hũ Nhà</string>
+</resources>
