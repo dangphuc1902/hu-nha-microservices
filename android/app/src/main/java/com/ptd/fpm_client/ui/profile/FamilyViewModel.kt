@@ -54,9 +54,9 @@ class FamilyViewModel(private val remoteRepository: RemoteRepository) : ViewMode
         }
     }
 
-    fun loadInvitations(email: String) {
+    fun loadInvitations() {
         viewModelScope.launch {
-            remoteRepository.getInvitations(email).onSuccess {
+            remoteRepository.getInvitations().onSuccess {
                 _invitations.value = it
             }
         }
@@ -73,12 +73,12 @@ class FamilyViewModel(private val remoteRepository: RemoteRepository) : ViewMode
         }
     }
 
-    fun acceptInvitation(id: Long, email: String) {
+    fun acceptInvitation(id: Long) {
         viewModelScope.launch {
             _state.value = FamilyState.Loading
-            remoteRepository.acceptInvitation(id, email).onSuccess {
+            remoteRepository.acceptInvitation(id).onSuccess {
                 _state.value = FamilyState.Success("Đã chấp nhận lời mời")
-                loadInvitations(email)
+                loadInvitations()
                 loadFamilies()
             }.onFailure {
                 _state.value = FamilyState.Error(it.message ?: "Accept failed")
@@ -86,12 +86,12 @@ class FamilyViewModel(private val remoteRepository: RemoteRepository) : ViewMode
         }
     }
 
-    fun rejectInvitation(id: Long, email: String) {
+    fun rejectInvitation(id: Long) {
         viewModelScope.launch {
             _state.value = FamilyState.Loading
-            remoteRepository.rejectInvitation(id, email).onSuccess {
+            remoteRepository.rejectInvitation(id).onSuccess {
                 _state.value = FamilyState.Success("Đã từ chối lời mời")
-                loadInvitations(email)
+                loadInvitations()
             }.onFailure {
                 _state.value = FamilyState.Error(it.message ?: "Reject failed")
             }

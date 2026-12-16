@@ -18,7 +18,7 @@ interface AuthService {
     suspend fun refreshToken(@Body request: RefreshTokenRequest): Response<ApiResponse<AuthResponse>>
 
     @POST("auth/logout")
-    suspend fun logout(): Response<Unit> // ApiResponse<Void> lam Moshi loi -> request khong bao gio duoc gui
+    suspend fun logout(@Body request: RefreshTokenRequest): Response<Unit> // ApiResponse<Void> lam Moshi loi -> request khong bao gio duoc gui
 
     @GET("users/me")
     suspend fun getProfile(): Response<ApiResponse<UserDto>>

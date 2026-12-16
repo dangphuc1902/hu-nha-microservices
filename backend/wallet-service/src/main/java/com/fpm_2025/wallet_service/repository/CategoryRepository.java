@@ -15,17 +15,25 @@ public interface CategoryRepository extends JpaRepository<CategoryEntity, Long> 
 
     Optional<CategoryEntity> findByName(String name);
 
-    List<CategoryEntity> findByType(CategoryType type);
+    // Moi user thay danh muc he thong (userId null) va danh muc cua chinh minh
+    @Query("SELECT c FROM CategoryEntity c WHERE c.userId IS NULL OR c.userId = :userId")
+    List<CategoryEntity> findVisible(@Param("userId") Long userId);
 
-    List<CategoryEntity> findByParentIdIsNull();
+    @Query("SELECT c FROM CategoryEntity c WHERE (c.userId IS NULL OR c.userId = :userId) AND c.type = :type")
+    List<CategoryEntity> findVisibleByType(@Param("userId") Long userId, @Param("type") CategoryType type);
 
-    List<CategoryEntity> findByParentId(Long parentId);
+    @Query("SELECT c FROM CategoryEntity c WHERE (c.userId IS NULL OR c.userId = :userId) AND c.parentId IS NULL")
+    List<CategoryEntity> findVisibleRoots(@Param("userId") Long userId);
 
-    @Query("SELECT c FROM CategoryEntity c WHERE c.parentId IS NULL AND c.type = :type")
-    List<CategoryEntity> findRootCategoriesByType(@Param("type") CategoryType type);
+    @Query("SELECT c FROM CategoryEntity c WHERE (c.userId IS NULL OR c.userId = :userId) AND c.parentId IS NULL AND c.type = :type")
+    List<CategoryEntity> findVisibleRootsByType(@Param("userId") Long userId, @Param("type") CategoryType type);
 
-    @Query("SELECT c FROM CategoryEntity c LEFT JOIN FETCH c.children WHERE c.id = :id")
-    Optional<CategoryEntity> findByIdWithChildren(@Param("id") Long id);
+    @Query("SELECT c FROM CategoryEntity c WHERE (c.userId IS NULL OR c.userId = :userId) AND c.parentId = :parentId")
+    List<CategoryEntity> findVisibleChildren(@Param("userId") Long userId, @Param("parentId") Long parentId);
 
-    boolean existsByName(String name);
+    @Query("SELECT c FROM CategoryEntity c WHERE (c.userId IS NULL OR c.userId = :userId) AND c.id = :id")
+    Optional<CategoryEntity> findVisibleById(@Param("userId") Long userId, @Param("id") Long id);
+
+    @Query("SELECT COUNT(c) > 0 FROM CategoryEntity c WHERE (c.userId IS NULL OR c.userId = :userId) AND c.name = :name")
+    boolean existsVisibleByName(@Param("userId") Long userId, @Param("name") String name);
 }

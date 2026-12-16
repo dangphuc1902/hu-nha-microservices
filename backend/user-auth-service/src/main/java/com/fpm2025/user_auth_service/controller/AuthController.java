@@ -1,5 +1,6 @@
 package com.fpm2025.user_auth_service.controller;
 
+import com.fpm2025.user_auth_service.payload.request.RefreshTokenRequest;
 import com.fpm2025.user_auth_service.payload.request.UserLoginRequest;
 import com.fpm2025.user_auth_service.payload.request.UserRegisterRequest;
 import com.fpm2025.domain.common.BaseResponse;
@@ -85,6 +86,18 @@ public class AuthController {
         );
     }
 
+    @PostMapping("/refresh")
+    @Operation(summary = "Exchange a refresh token for a new token pair")
+    public ResponseEntity<BaseResponse<Map<String, Object>>> refresh(
+            @Valid @RequestBody RefreshTokenRequest request) {
+
+        Map<String, Object> response = authService.refresh(request.getRefreshToken());
+
+        return ResponseEntity.ok(
+            BaseResponse.success(response, "Token refreshed")
+        );
+    }
+
     @PostMapping("/validate")
     @Operation(summary = "Validate JWT token")
     public ResponseEntity<BaseResponse<Map<String, Object>>> validateToken(
@@ -107,12 +120,13 @@ public class AuthController {
     @PostMapping("/logout")
     @Operation(summary = "Logout user")
     public ResponseEntity<BaseResponse<Void>> logout(
-            @RequestHeader("Authorization") String authHeader) {
-        
+            @RequestHeader("Authorization") String authHeader,
+            @RequestBody(required = false) RefreshTokenRequest request) {
+
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
             String token = authHeader.substring(7);
-            authService.logout(token);
-        }
+            authService.logout(token, request != null ? request.getRefreshToken() : null);
+}
         
         return ResponseEntity.ok(
             BaseResponse.success(null, "Logout successful")

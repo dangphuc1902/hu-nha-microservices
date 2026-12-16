@@ -85,7 +85,7 @@ fun FamilyManagementScreen(
     LaunchedEffect(userEmail) {
         viewModel.loadFamilies()
         if (userEmail.isNotEmpty()) {
-            viewModel.loadInvitations(userEmail)
+            viewModel.loadInvitations()
         }
         remoteRepositoryField?.let { repo ->
             repo.getWallets().onSuccess { list ->
@@ -580,8 +580,8 @@ fun InviteTabContent(
             items(invitations) { invitation ->
                 GlassInvitationItem(
                     invitation = invitation,
-                    onAccept = { viewModel.acceptInvitation(invitation.id, userEmail) },
-                    onReject = { viewModel.rejectInvitation(invitation.id, userEmail) }
+                    onAccept = { viewModel.acceptInvitation(invitation.id) },
+                    onReject = { viewModel.rejectInvitation(invitation.id) }
                 )
             }
         }

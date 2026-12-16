@@ -29,12 +29,8 @@ public class UserAuthClient {
             @SuppressWarnings("unchecked")
             Map<String, Object> response = restTemplate.getForObject(url, Map.class);
 
-            if (response != null && response.containsKey("data")) {
-                @SuppressWarnings("unchecked")
-                Map<String, Object> userData = (Map<String, Object>) response.get("data");
-                if (userData != null && userData.containsKey("id")) {
-                    return Long.valueOf(userData.get("id").toString());
-                }
+            if (response != null && response.get("id") != null) {
+                return Long.valueOf(response.get("id").toString());
             }
             return null;
         } catch (Exception e) {

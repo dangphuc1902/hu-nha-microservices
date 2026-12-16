@@ -27,7 +27,7 @@ public class UserController {
     @GetMapping("/me")
     public ResponseEntity<Map<String, Object>> getCurrentUser(@RequestHeader("X-User-Id") String userIdStr) {
         Long userId = Long.parseLong(userIdStr);
-        Optional<UserEntity> userOpt = userRepository.findById(userId.intValue());
+        Optional<UserEntity> userOpt = userRepository.findById(userId);
         if (userOpt.isEmpty()) {
             return ResponseEntity.notFound().build();
         }
@@ -49,7 +49,7 @@ public class UserController {
             @RequestBody Map<String, String> request) {
 
         Long userId = Long.parseLong(userIdStr);
-        Optional<UserEntity> userOpt = userRepository.findById(userId.intValue());
+        Optional<UserEntity> userOpt = userRepository.findById(userId);
         if (userOpt.isEmpty()) {
             return ResponseEntity.notFound().build();
         }

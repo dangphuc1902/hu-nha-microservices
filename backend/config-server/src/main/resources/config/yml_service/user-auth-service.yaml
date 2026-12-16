@@ -59,15 +59,16 @@ server:
 app:
   jwt:
     refreshTokenExpirationMs: 604800000
+  google:
+    # OAuth client id cua app, cach nhau bang dau phay. De trong thi tat dang nhap Google
+    client-ids: ${GOOGLE_CLIENT_IDS:}
 
 # gRPC config
 grpc:
   server:
     port: 9090
     security:
-      enabled: true
-      certificateChain: classpath:certs/server.crt
-      privateKey: classpath:certs/server.key
+      enabled: false
     keep-alive-time: 5s
 
 # Eureka config
@@ -93,9 +94,3 @@ logging:
   logback:
     rollingpolicy:
       max-file-size: 100MB
-
-# Redis
-redis:
-  port: 6379
-  url: redis
-

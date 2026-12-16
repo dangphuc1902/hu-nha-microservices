@@ -4,12 +4,6 @@ spring:
   
   cloud:
     gateway:
-      # Discovery locator cho Eureka
-      discovery:
-        locator:
-          enabled: true
-          lower-case-service-id: true
-      
       # Route definitions
       routes:
         # ============ USER AUTH ROUTES ============
@@ -103,23 +97,6 @@ spring:
           uri: lb://user-auth-service
           predicates:
             - Path=/api/v1/users/**
-      
-      # Global CORS configuration
-      globalcors:
-        cors-configurations:
-          '[/**]':
-            allowed-origins: 
-              - "http://localhost:3000"
-              - "http://localhost:5173"
-            allowed-methods:
-              - GET
-              - POST
-              - PUT
-              - DELETE
-              - OPTIONS
-            allowed-headers: "*"
-            allow-credentials: true
-            max-age: 3600
       
       # Default filters
       default-filters:

@@ -67,19 +67,19 @@ class RemoteRepository(
         require(resp.isSuccessful) { resp.errorBody()?.string() ?: "Invite member failed" }
     }
 
-    suspend fun getInvitations(email: String): Result<List<FamilyInvitationDto>> = apiCall {
-        val resp = familyService.getInvitations(email)
+    suspend fun getInvitations(): Result<List<FamilyInvitationDto>> = apiCall {
+        val resp = familyService.getInvitations()
         require(resp.isSuccessful) { resp.errorBody()?.string() ?: "Get invitations failed" }
         resp.body()?.data ?: emptyList()
     }
 
-    suspend fun acceptInvitation(id: Long, email: String): Result<Unit> = apiCall {
-        val resp = familyService.acceptInvitation(id, email)
+    suspend fun acceptInvitation(id: Long): Result<Unit> = apiCall {
+        val resp = familyService.acceptInvitation(id)
         require(resp.isSuccessful) { resp.errorBody()?.string() ?: "Accept invitation failed" }
     }
 
-    suspend fun rejectInvitation(id: Long, email: String): Result<Unit> = apiCall {
-        val resp = familyService.rejectInvitation(id, email)
+    suspend fun rejectInvitation(id: Long): Result<Unit> = apiCall {
+        val resp = familyService.rejectInvitation(id)
         require(resp.isSuccessful) { resp.errorBody()?.string() ?: "Reject invitation failed" }
     }
 

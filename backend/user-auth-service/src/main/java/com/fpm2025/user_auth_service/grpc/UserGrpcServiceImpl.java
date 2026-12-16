@@ -120,7 +120,7 @@ public class UserGrpcServiceImpl extends UserGrpcServiceGrpc.UserGrpcServiceImpl
                             StreamObserver<UserResponse> responseObserver) {
         log.info("gRPC: GetUserById called for userId: {}", request.getUserId());
         try {
-            UserEntity user = userRepository.findById((int) request.getUserId())
+            UserEntity user = userRepository.findById(request.getUserId())
                     .orElseThrow(() -> new RuntimeException("User not found: " + request.getUserId()));
 
             responseObserver.onNext(toUserResponse(user));
@@ -145,7 +145,7 @@ public class UserGrpcServiceImpl extends UserGrpcServiceGrpc.UserGrpcServiceImpl
             UsersResponse.Builder builder = UsersResponse.newBuilder();
 
             for (long userId : request.getUserIdsList()) {
-                userRepository.findById((int) userId).ifPresent(user ->
+                userRepository.findById(userId).ifPresent(user ->
                         builder.addUsers(toUserResponse(user)));
             }
 
@@ -196,7 +196,7 @@ public class UserGrpcServiceImpl extends UserGrpcServiceGrpc.UserGrpcServiceImpl
                                 StreamObserver<UserExistsResponse> responseObserver) {
         log.info("gRPC: CheckUserExists called for userId: {}", request.getUserId());
         try {
-            boolean exists = userRepository.existsById((int) request.getUserId());
+            boolean exists = userRepository.existsById(request.getUserId());
             responseObserver.onNext(UserExistsResponse.newBuilder().setExists(exists).build());
             responseObserver.onCompleted();
         } catch (Exception e) {

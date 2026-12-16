@@ -87,7 +87,7 @@ fun InvitePartnerScreen(familyViewModel: FamilyViewModel, authViewModel: AuthVie
 @Composable
 fun InvitationsCard(familyViewModel: FamilyViewModel, email: String, onAccepted: () -> Unit = {}) {
     val invitations by familyViewModel.invitations.collectAsState()
-    LaunchedEffect(email) { if (email.isNotBlank()) familyViewModel.loadInvitations(email) }
+    LaunchedEffect(email) { if (email.isNotBlank()) familyViewModel.loadInvitations() }
     val pending = invitations.filter { it.status == "PENDING" }
     if (pending.isEmpty()) return
     ElevatedCard(Modifier.fillMaxWidth()) {
@@ -95,8 +95,8 @@ fun InvitationsCard(familyViewModel: FamilyViewModel, email: String, onAccepted:
             pending.forEach { inv ->
                 Text("Bạn được mời vào ${inv.familyName ?: "một gia đình"}", fontWeight = FontWeight.SemiBold)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { familyViewModel.acceptInvitation(inv.id, email); onAccepted() }) { Text("Chấp nhận") }
-                    TextButton(onClick = { familyViewModel.rejectInvitation(inv.id, email) }) { Text("Từ chối") }
+                    Button(onClick = { familyViewModel.acceptInvitation(inv.id); onAccepted() }) { Text("Chấp nhận") }
+                    TextButton(onClick = { familyViewModel.rejectInvitation(inv.id) }) { Text("Từ chối") }
                 }
             }
         }

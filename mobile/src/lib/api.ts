@@ -114,7 +114,11 @@ export async function login(email: string, password: string): Promise<User> {
 
 export async function logout() {
   try {
-    await request('/auth/logout', { method: 'POST' });
+    const refreshToken = await SecureStore.getItemAsync(KEY_REFRESH);
+    await request('/auth/logout', {
+      method: 'POST',
+      body: refreshToken ? JSON.stringify({ refreshToken }) : undefined,
+    });
   } catch {}
   await clearTokens();
 }

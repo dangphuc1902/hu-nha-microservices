@@ -70,10 +70,11 @@ public class JwtTokenProvider {
 
     public boolean validateToken(String token) {
         try {
-            Jwts.parser()
-                    .setSigningKey(getSigningKey())
-                    .build()
-                    .parseClaimsJws(token);
+            // Refresh token khong duoc dung thay access token
+            if (!"ACCESS".equals(extractClaims(token).get("type"))) {
+                log.warn("Invalid JWT token: not an access token");
+                return false;
+            }
             return true;
         } catch (ExpiredJwtException e) {
             log.warn("JWT token is expired: {}", e.getMessage());

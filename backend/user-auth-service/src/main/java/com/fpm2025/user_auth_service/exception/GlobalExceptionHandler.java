@@ -29,21 +29,6 @@ public class GlobalExceptionHandler extends BaseGlobalExceptionHandler {
         return new ResponseEntity<>(errorResponse, HttpStatus.CONFLICT);
     }
  
-    @ExceptionHandler(UserEmailNotExistException.class)
-    public ResponseEntity<BaseResponse<Void>> handleUserEmailNotExistException(
-            UserEmailNotExistException ex, WebRequest request) {
-        log.error("User email not found: {}", ex.getMessage());
-        
-        BaseResponse<Void> errorResponse = BaseResponse.error(
-            HttpStatus.NOT_FOUND.value(),
-            "Not Found",
-            ex.getMessage(),
-            request.getDescription(false).replace("uri=", "")
-        );
-            
-        return new ResponseEntity<>(errorResponse, HttpStatus.NOT_FOUND);
-    }
-
     @ExceptionHandler(InvalidPasswordException.class)
     public ResponseEntity<BaseResponse<Void>> handleInvalidPasswordException(
             InvalidPasswordException ex, WebRequest request) {

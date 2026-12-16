@@ -3,6 +3,7 @@ package com.fpm2025.user_auth_service.controller;
 import com.fpm2025.user_auth_service.payload.request.CreateFamilyRequest;
 import com.fpm2025.user_auth_service.payload.request.InviteMemberRequest;
 import com.fpm2025.domain.common.BaseResponse;
+import com.fpm2025.user_auth_service.payload.response.FamilyInvitationResponse;
 import com.fpm2025.user_auth_service.payload.response.FamilyMemberResponse;
 import com.fpm2025.user_auth_service.payload.response.FamilyResponse;
 import com.fpm2025.user_auth_service.service.FamilyService;
@@ -76,30 +77,30 @@ public class FamilyController {
 
     @GetMapping("/invitations")
     @Operation(summary = "Get pending invitations for the user")
-    public ResponseEntity<BaseResponse<List<com.fpm2025.user_auth_service.entity.FamilyInvitationEntity>>> getInvitations(
-            @RequestParam String email) {
-        
-        List<com.fpm2025.user_auth_service.entity.FamilyInvitationEntity> response = familyService.getUserInvitations(email);
-        return ResponseEntity.ok(BaseResponse.success(response, "Invitations retrieved"));
+    public ResponseEntity<BaseResponse<List<FamilyInvitationResponse>>> getInvitations(
+            @RequestHeader("X-User-Id") Long userId) {
+
+        List<FamilyInvitationResponse> response = familyService.getUserInvitations(userId);
+return ResponseEntity.ok(BaseResponse.success(response, "Invitations retrieved"));
     }
 
     @PostMapping("/invitations/{id}/accept")
     @Operation(summary = "Accept a family invitation")
     public ResponseEntity<BaseResponse<Void>> acceptInvitation(
-            @PathVariable Long id,
-            @RequestParam String email) {
-        
-        familyService.acceptInvitation(id, email);
+            @RequestHeader("X-User-Id") Long userId,
+            @PathVariable Long id) {
+
+        familyService.acceptInvitation(id, userId);
         return ResponseEntity.ok(BaseResponse.success(null, "Invitation accepted"));
     }
 
     @PostMapping("/invitations/{id}/reject")
     @Operation(summary = "Reject a family invitation")
     public ResponseEntity<BaseResponse<Void>> rejectInvitation(
-            @PathVariable Long id,
-            @RequestParam String email) {
-        
-        familyService.rejectInvitation(id, email);
+            @RequestHeader("X-User-Id") Long userId,
+            @PathVariable Long id) {
+
+        familyService.rejectInvitation(id, userId);
         return ResponseEntity.ok(BaseResponse.success(null, "Invitation rejected"));
     }
 }

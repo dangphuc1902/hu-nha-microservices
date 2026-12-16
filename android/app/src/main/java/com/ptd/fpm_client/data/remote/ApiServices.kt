@@ -72,19 +72,13 @@ interface FamilyService {
     ): Response<Unit> // ApiResponse<Void> lam Moshi loi -> request khong bao gio duoc gui
 
     @GET("families/invitations")
-    suspend fun getInvitations(@Query("email") email: String): Response<ApiResponse<List<FamilyInvitationDto>>>
+    suspend fun getInvitations(): Response<ApiResponse<List<FamilyInvitationDto>>>
 
     @POST("families/invitations/{id}/accept")
-    suspend fun acceptInvitation(
-        @Path("id") id: Long,
-        @Query("email") email: String
-    ): Response<Unit> // ApiResponse<Void> lam Moshi loi -> request khong bao gio duoc gui
+    suspend fun acceptInvitation(@Path("id") id: Long): Response<Unit> // ApiResponse<Void> lam Moshi loi -> request khong bao gio duoc gui
 
     @POST("families/invitations/{id}/reject")
-    suspend fun rejectInvitation(
-        @Path("id") id: Long,
-        @Query("email") email: String
-    ): Response<Unit> // ApiResponse<Void> lam Moshi loi -> request khong bao gio duoc gui
+    suspend fun rejectInvitation(@Path("id") id: Long): Response<Unit> // ApiResponse<Void> lam Moshi loi -> request khong bao gio duoc gui
 }
 
 // ============================================================

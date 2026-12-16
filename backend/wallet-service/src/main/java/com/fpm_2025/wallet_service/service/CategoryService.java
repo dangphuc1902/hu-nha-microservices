@@ -14,8 +14,10 @@ import lombok.extern.slf4j.Slf4j;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Collections;
 import java.util.List;
@@ -32,16 +34,16 @@ public class CategoryService implements CategoryServiceImp {
 
     @Override
     @Transactional
-    public CategoryResponse createCategory(CreateCategoryRequest request) {
+    public CategoryResponse createCategory(Long userId, CreateCategoryRequest request) {
         logger.info("Creating new category: {}", request.getName());
 
-        if (categoryRepository.existsByName(request.getName())) {
+        if (categoryRepository.existsVisibleByName(userId, request.getName())) {
             throw new DuplicateResourceException("Category with name '" + request.getName() + "' already exists");
         }
 
         Integer depth = 1;
         if (request.getParentId() != null) {
-            CategoryEntity parent = categoryRepository.findById(request.getParentId())
+            CategoryEntity parent = categoryRepository.findVisibleById(userId, request.getParentId())
                     .orElseThrow(() -> new ResourceNotFoundException("Parent category not found with id: " + request.getParentId()));
 
             if (!parent.getType().equals(request.getType())) {
@@ -56,6 +58,7 @@ public class CategoryService implements CategoryServiceImp {
 
         CategoryEntity category = CategoryEntity.builder()
                 .name(request.getName())
+                .userId(userId)
                 .parentId(request.getParentId())
                 .iconPath(request.getIconPath())
                 .type(request.getType())
@@ -69,66 +72,66 @@ public class CategoryService implements CategoryServiceImp {
     }
 
     @Override
-    public List<CategoryResponse> getAllCategories() {
+    public List<CategoryResponse> getAllCategories(Long userId) {
         logger.info("Fetching all categories");
-        List<CategoryEntity> categories = categoryRepository.findAll();
+        List<CategoryEntity> categories = categoryRepository.findVisible(userId);
         return categories.stream()
                 .map(this::mapToResponse)
                 .collect(Collectors.toList());
     }
 
     @Override
-    public List<CategoryResponse> getCategoriesByType(CategoryType type) {
+    public List<CategoryResponse> getCategoriesByType(Long userId, CategoryType type) {
         logger.info("Fetching categories by type: {}", type);
-        List<CategoryEntity> categories = categoryRepository.findByType(type);
+        List<CategoryEntity> categories = categoryRepository.findVisibleByType(userId, type);
         return categories.stream()
                 .map(this::mapToResponse)
                 .collect(Collectors.toList());
     }
 
     @Override
-    public List<CategoryResponse> getRootCategories() {
+    public List<CategoryResponse> getRootCategories(Long userId) {
         logger.info("Fetching root categories");
-        List<CategoryEntity> categories = categoryRepository.findByParentIdIsNull();
+        List<CategoryEntity> categories = categoryRepository.findVisibleRoots(userId);
         return categories.stream()
                 .map(this::mapToResponse)
                 .collect(Collectors.toList());
     }
 
     @Override
-    public List<CategoryResponse> getRootCategoriesByType(CategoryType type) {
+    public List<CategoryResponse> getRootCategoriesByType(Long userId, CategoryType type) {
         logger.info("Fetching root categories by type: {}", type);
-        List<CategoryEntity> categories = categoryRepository.findRootCategoriesByType(type);
+        List<CategoryEntity> categories = categoryRepository.findVisibleRootsByType(userId, type);
         return categories.stream()
                 .map(this::mapToResponse)
                 .collect(Collectors.toList());
     }
 
     @Override
-    public CategoryResponse getCategoryById(Long id) {
+    public CategoryResponse getCategoryById(Long userId, Long id) {
         logger.info("Fetching category with id: {}", id);
-        CategoryEntity category = categoryRepository.findById(id)
+        CategoryEntity category = categoryRepository.findVisibleById(userId, id)
                 .orElseThrow(() -> new ResourceNotFoundException("Category not found with id: " + id));
         return mapToResponse(category);
     }
 
     @Override
-    public CategoryResponse getCategoryWithChildren(Long id) {
+    public CategoryResponse getCategoryWithChildren(Long userId, Long id) {
         logger.info("Fetching category with children, id: {}", id);
-        CategoryEntity category = categoryRepository.findByIdWithChildren(id)
+        CategoryEntity category = categoryRepository.findVisibleById(userId, id)
                 .orElseThrow(() -> new ResourceNotFoundException("Category not found with id: " + id));
-        return mapToResponseWithChildren(category);
+        return mapToResponseWithChildren(category, categoryRepository.findVisibleChildren(userId, id));
     }
 
     @Override
-    public List<CategoryResponse> getSubCategories(Long parentId) {
+    public List<CategoryResponse> getSubCategories(Long userId, Long parentId) {
         logger.info("Fetching sub-categories for parent id: {}", parentId);
 
-        if (!categoryRepository.existsById(parentId)) {
+        if (categoryRepository.findVisibleById(userId, parentId).isEmpty()) {
             throw new ResourceNotFoundException("Parent category not found with id: " + parentId);
         }
 
-        List<CategoryEntity> subCategories = categoryRepository.findByParentId(parentId);
+        List<CategoryEntity> subCategories = categoryRepository.findVisibleChildren(userId, parentId);
         return subCategories.stream()
                 .map(this::mapToResponse)
                 .collect(Collectors.toList());
@@ -136,13 +139,17 @@ public class CategoryService implements CategoryServiceImp {
 
     @Override
     @Transactional
-    public void deleteCategory(Long id) {
+    public void deleteCategory(Long userId, Long id) {
         logger.info("Deleting category with id: {}", id);
 
-        CategoryEntity category = categoryRepository.findById(id)
+        CategoryEntity category = categoryRepository.findVisibleById(userId, id)
                 .orElseThrow(() -> new ResourceNotFoundException("Category not found with id: " + id));
 
-        List<CategoryEntity> children = categoryRepository.findByParentId(id);
+        if (category.getUserId() == null) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "System categories cannot be deleted");
+        }
+
+        List<CategoryEntity> children = categoryRepository.findVisibleChildren(userId, id);
         if (!children.isEmpty()) {
             throw new IllegalStateException("Cannot delete category with sub-categories. Delete sub-categories first.");
         }
@@ -156,22 +163,23 @@ public class CategoryService implements CategoryServiceImp {
                 .id(entity.getId())
                 .name(entity.getName())
                 .parentId(entity.getParentId())
+                .userId(entity.getUserId())
                 .iconPath(entity.getIconPath())
                 .type(entity.getType())
                 .children(Collections.emptyList())
                 .build();
     }
 
-    private CategoryResponse mapToResponseWithChildren(CategoryEntity entity) {
-        List<CategoryResponse> children = (entity.getChildren() == null) ? Collections.emptyList() :
-                entity.getChildren().stream()
-                        .map(this::mapToResponse)
-                        .collect(Collectors.toList());
+    private CategoryResponse mapToResponseWithChildren(CategoryEntity entity, List<CategoryEntity> childEntities) {
+        List<CategoryResponse> children = childEntities.stream()
+                .map(this::mapToResponse)
+                .collect(Collectors.toList());
 
         return CategoryResponse.builder()
                 .id(entity.getId())
                 .name(entity.getName())
                 .parentId(entity.getParentId())
+                .userId(entity.getUserId())
                 .iconPath(entity.getIconPath())
                 .type(entity.getType())
                 .children(children)

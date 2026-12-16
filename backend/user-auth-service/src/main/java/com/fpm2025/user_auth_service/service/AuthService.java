@@ -7,19 +7,18 @@ import com.fpm2025.user_auth_service.payload.request.UserRegisterRequest;
 import com.fpm2025.user_auth_service.repository.UserRepository;
 import com.fpm2025.security.jwt.JwtTokenProvider;
 import com.fpm2025.user_auth_service.exception.UserAlreadyExistsException;
-import com.fpm2025.user_auth_service.exception.UserEmailNotExistException;
 import com.fpm2025.user_auth_service.exception.InvalidPasswordException;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * Authentication Service
@@ -30,7 +29,6 @@ import java.util.Map;
  * - JWT token generation & validation
  */
 @Service
-@RequiredArgsConstructor
 @Slf4j
 @Transactional(readOnly = true)
 public class AuthService {
@@ -38,35 +36,55 @@ public class AuthService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
-    private final WebClient.Builder webClientBuilder;
+    private final GoogleTokenVerifier googleTokenVerifier;
+    private final RefreshTokenService refreshTokenService;
     private final JwtBlacklistService jwtBlacklistService;
     private final KafkaTemplate<String, Object> kafkaTemplate;
 
     private static final String USER_CREATED_TOPIC = "user.created";
 
+    /** Hash cua mot mat khau khong ai biet, dung khi email khong ton tai. */
+    private final String dummyPasswordHash;
+
+    public AuthService(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            JwtTokenProvider jwtTokenProvider,
+            GoogleTokenVerifier googleTokenVerifier,
+            RefreshTokenService refreshTokenService,
+            JwtBlacklistService jwtBlacklistService,
+            KafkaTemplate<String, Object> kafkaTemplate) {
+        this.userRepository = userRepository;
+        this.passwordEncoder = passwordEncoder;
+        this.jwtTokenProvider = jwtTokenProvider;
+        this.googleTokenVerifier = googleTokenVerifier;
+        this.refreshTokenService = refreshTokenService;
+        this.jwtBlacklistService = jwtBlacklistService;
+        this.kafkaTemplate = kafkaTemplate;
+        this.dummyPasswordHash = passwordEncoder.encode(UUID.randomUUID().toString());
+    }
+
     @Transactional
     public Map<String, Object> login(UserLoginRequest request) {
         log.info("Login attempt for email: {}", request.getEmail());
 
-        UserEntity user = userRepository.findByEmail(request.getEmail())
-            .orElseThrow(() -> new UserEmailNotExistException(
-                "User not found with email: " + request.getEmail()));
+        UserEntity user = userRepository.findByEmail(request.getEmail()).orElse(null);
 
-        // Verify password
-        if (!passwordEncoder.matches(request.getPassword(), user.getHashedPassword())) {
-            throw new InvalidPasswordException("Invalid password");
+        // Email sai va mat khau sai phai tra loi giong nhau, ca noi dung lan thoi gian,
+        // de khong do duoc email nao da dang ky. Vi vay luon chay BCrypt mot lan.
+        String hash = user != null && user.getHashedPassword() != null ? user.getHashedPassword() : dummyPasswordHash;
+        boolean passwordMatches = passwordEncoder.matches(request.getPassword(), hash);
+        if (user == null || user.getHashedPassword() == null || !passwordMatches) {
+            throw new InvalidPasswordException("Invalid email or password");
         }
 
         // Update last login
         user.setLastLogin(LocalDateTime.now());
         userRepository.save(user);
 
-        // Generate JWT token
-        String token = jwtTokenProvider.generateAccessToken(user.getId(), user.getEmail(), null);
-
         log.info("Login successful for user: {}", user.getEmail());
 
-        return buildAuthResponse(user, token);
+        return buildAuthResponse(user);
     }
 
     @Transactional
@@ -88,54 +106,42 @@ public class AuthService {
 
         UserEntity savedUser = userRepository.save(user);
 
-        // Generate JWT token
-        String token = jwtTokenProvider.generateAccessToken(savedUser.getId(), savedUser.getEmail(), null);
-
         // [Kafka] Publish user.created event → wallet-service tạo ví mặc định
         publishUserCreatedEvent(savedUser);
 
         log.info("Registration successful for user: {}", savedUser.getEmail());
 
-        return buildAuthResponse(savedUser, token);
+        return buildAuthResponse(savedUser);
     }
 
     @Transactional
     public Map<String, Object> loginWithGoogle(String googleToken) {
         log.info("Google login attempt");
 
-        try {
-            // Verify Google token và lấy user info
-            Map<String, Object> googleUserInfo = verifyGoogleToken(googleToken);
-            
-            String email = (String) googleUserInfo.get("email");
-            String name = (String) googleUserInfo.get("name");
-            String googleId = (String) googleUserInfo.get("sub");
-            String picture = (String) googleUserInfo.get("picture");
+        GoogleTokenVerifier.GoogleUser googleUser = googleTokenVerifier.verify(googleToken);
 
-            // Tìm hoặc tạo user
-            UserEntity user = userRepository.findByEmail(email)
-                .orElseGet(() -> createGoogleUser(email, name, googleId, picture));
+        // Tìm hoặc tạo user
+        UserEntity user = userRepository.findByEmail(googleUser.email())
+            .orElseGet(() -> createGoogleUser(googleUser));
 
-            // Update Google ID nếu chưa có
-            if (user.getGoogleId() == null) {
-                user.setGoogleId(googleId);
-            }
-
-            // Update last login
-            user.setLastLogin(LocalDateTime.now());
-            userRepository.save(user);
-
-            // Generate JWT token
-            String token = jwtTokenProvider.generateAccessToken(user.getId(), user.getEmail(), null);
-
-            log.info("Google login successful for user: {}", user.getEmail());
-
-            return buildAuthResponse(user, token);
-
-        } catch (Exception e) {
-            log.error("Google login failed", e);
-            throw new RuntimeException("Google login failed: " + e.getMessage());
+        // Update Google ID nếu chưa có
+        if (user.getGoogleId() == null) {
+            user.setGoogleId(googleUser.id());
         }
+
+        // Update last login
+        user.setLastLogin(LocalDateTime.now());
+        userRepository.save(user);
+
+        log.info("Google login successful for user: {}", user.getEmail());
+
+        return buildAuthResponse(user);
+    }
+
+    /** Doi refresh token lay cap token moi. Refresh token cu het hieu luc ngay. */
+    @Transactional(noRollbackFor = ResponseStatusException.class)
+    public Map<String, Object> refresh(String refreshToken) {
+        return buildAuthResponse(refreshTokenService.consume(refreshToken));
     }
 
     public Map<String, Object> validateToken(String token) {
@@ -145,10 +151,13 @@ public class AuthService {
             if (jwtBlacklistService.isTokenBlacklisted(token)) {
                 throw new RuntimeException("Token is blacklisted");
             }
+            if (!jwtTokenProvider.validateToken(token)) {
+                throw new RuntimeException("Token is expired or invalid");
+            }
             Long userId = jwtTokenProvider.extractUserId(token);
             String email = jwtTokenProvider.extractEmail(token);
 
-            UserEntity user = userRepository.findById(Math.toIntExact(userId))
+            UserEntity user = userRepository.findById(userId)
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
             Map<String, Object> response = new HashMap<>();
@@ -168,43 +177,34 @@ public class AuthService {
         }
     }
 
+    /**
+     * Chan access token hien tai va thu hoi refresh token.
+     * Client khong gui refresh token thi thu hoi moi phien cua user.
+     */
     @Transactional
-    public void logout(String token) {
-        log.info("Logout request");
+    public void logout(String token, String refreshToken) {
+        if (!jwtTokenProvider.validateToken(token)) {
+            return; // Token da het han hoac khong hop le: khong con gi de thu hoi
+        }
         Long userId = jwtTokenProvider.extractUserId(token);
-        long remainingTime = jwtTokenProvider.getRemainingExpiration(token);
-        jwtBlacklistService.blacklistToken(token, remainingTime);
+        if (refreshToken != null && !refreshToken.isBlank()) {
+            refreshTokenService.revoke(refreshToken, userId);
+        } else {
+            refreshTokenService.revokeAll(userId);
+        }
+        jwtBlacklistService.blacklistToken(token, jwtTokenProvider.getRemainingExpiration(token));
         log.info("User {} logged out, token blacklisted.", userId);
     }
 
     // ==================== Private Methods ====================
 
-    private Map<String, Object> verifyGoogleToken(String googleToken) {
-        log.info("Verifying Google token");
-
-        // Call Google's token info endpoint
-        String url = "https://oauth2.googleapis.com/tokeninfo?id_token=" + googleToken;
-
-        return webClientBuilder.build()
-            .get()
-            .uri(url)
-            .retrieve()
-            .bodyToMono(Map.class)
-            .block();
-    }
-
-    private UserEntity createGoogleUser(
-            String email, 
-            String name, 
-            String googleId, 
-            String picture) {
-        
-        log.info("Creating new user from Google: {}", email);
+    private UserEntity createGoogleUser(GoogleTokenVerifier.GoogleUser googleUser) {
+        log.info("Creating new user from Google: {}", googleUser.email());
 
         UserEntity user = UserEntity.builder()
-            .email(email)
-            .username(name)
-            .googleId(googleId)
+            .email(googleUser.email())
+            .username(googleUser.name())
+            .googleId(googleUser.id())
             // No password for Google users
             .build();
 
@@ -216,7 +216,7 @@ public class AuthService {
         return saved;
     }
 
-    private Map<String, Object> buildAuthResponse(UserEntity user, String token) {
+    private Map<String, Object> buildAuthResponse(UserEntity user) {
         Map<String, Object> response = new HashMap<>();
         
         Map<String, Object> userInfo = new HashMap<>();
@@ -225,7 +225,8 @@ public class AuthService {
         userInfo.put("username", user.getUsername());
         userInfo.put("googleId", user.getGoogleId());
 
-        response.put("token", token);
+        response.put("token", jwtTokenProvider.generateAccessToken(user.getId(), user.getEmail(), null));
+        response.put("refreshToken", refreshTokenService.issue(user));
         response.put("user", userInfo);
         response.put("expiresIn", jwtTokenProvider.getExpiration());
 

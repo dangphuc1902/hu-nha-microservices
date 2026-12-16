@@ -5,28 +5,34 @@ import com.fpm_2025.wallet_service.dto.payload.request.CreateWalletRequest;
 import com.fpm2025.domain.dto.response.WalletResponse;
 import com.fpm2025.domain.enums.WalletType;
 import com.fpm2025.security.jwt.JwtTokenProvider;
+import com.fpm_2025.wallet_service.config.SecurityConfig;
 import com.fpm_2025.wallet_service.service.WalletService;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(WalletController.class)
-@AutoConfigureMockMvc
-@Disabled("Failing due to security context issues in test environment")
+@Import(SecurityConfig.class)
 public class WalletControllerTest {
+
+    // JwtAuthenticationFilter dat userId (Long) lam principal
+    private static final UsernamePasswordAuthenticationToken USER_1 =
+            new UsernamePasswordAuthenticationToken(1L, null, List.of());
 
     @Autowired
     private MockMvc mockMvc;
@@ -66,8 +72,7 @@ public class WalletControllerTest {
 
         // Act & Assert
         mockMvc.perform(post("/api/v1/wallets")
-                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user("1"))
-                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                .with(authentication(USER_1))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated());
@@ -83,8 +88,7 @@ public class WalletControllerTest {
  
         // Act & Assert
         mockMvc.perform(post("/api/v1/wallets")
-                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user("1"))
-                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                .with(authentication(USER_1))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest());

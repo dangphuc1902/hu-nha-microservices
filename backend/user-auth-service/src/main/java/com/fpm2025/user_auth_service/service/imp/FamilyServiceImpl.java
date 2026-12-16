@@ -1,11 +1,13 @@
 package com.fpm2025.user_auth_service.service.imp;
 
 import com.fpm2025.user_auth_service.entity.FamilyEntity;
+import com.fpm2025.user_auth_service.entity.FamilyInvitationEntity;
 import com.fpm2025.user_auth_service.entity.FamilyMemberEntity;
 import com.fpm2025.user_auth_service.entity.FamilyRole;
 import com.fpm2025.user_auth_service.entity.UserEntity;
 import com.fpm2025.user_auth_service.payload.request.CreateFamilyRequest;
 import com.fpm2025.user_auth_service.payload.request.InviteMemberRequest;
+import com.fpm2025.user_auth_service.payload.response.FamilyInvitationResponse;
 import com.fpm2025.user_auth_service.payload.response.FamilyMemberResponse;
 import com.fpm2025.user_auth_service.payload.response.FamilyResponse;
 import com.fpm2025.user_auth_service.repository.FamilyMemberRepository;
@@ -13,8 +15,10 @@ import com.fpm2025.user_auth_service.repository.FamilyRepository;
 import com.fpm2025.user_auth_service.repository.UserRepository;
 import com.fpm2025.user_auth_service.service.FamilyService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -32,8 +36,7 @@ public class FamilyServiceImpl implements FamilyService {
     @Override
     @Transactional
     public FamilyResponse createFamily(Long userId, CreateFamilyRequest request) {
-        UserEntity user = userRepository.findById(userId.intValue())
-                .orElseThrow(() -> new RuntimeException("User not found"));
+        UserEntity user = findUser(userId);
 
         FamilyEntity family = FamilyEntity.builder()
                 .name(request.getName())
@@ -61,7 +64,7 @@ public class FamilyServiceImpl implements FamilyService {
     public List<FamilyMemberResponse> getFamilyMembers(Long familyId, Long userId) {
         // Validate user belongs to family
         if (!familyMemberRepository.existsByFamilyIdAndUserId(familyId, userId)) {
-            throw new RuntimeException("You do not have permission to view members of this family");
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You do not have permission to view members of this family");
         }
 
         List<FamilyMemberEntity> members = familyMemberRepository.findByFamilyId(familyId);
@@ -80,21 +83,26 @@ public class FamilyServiceImpl implements FamilyService {
     @Transactional
     public FamilyMemberResponse inviteMember(Long familyId, Long inviterId, InviteMemberRequest request) {
         FamilyEntity family = familyRepository.findById(familyId)
-                .orElseThrow(() -> new RuntimeException("Family not found"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Family not found"));
 
         FamilyMemberEntity inviter = familyMemberRepository.findByFamilyIdAndUserId(familyId, inviterId)
-                .orElseThrow(() -> new RuntimeException("You are not a member of this family"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "You are not a member of this family"));
                 
         if (inviter.getRole() != FamilyRole.OWNER && inviter.getRole() != FamilyRole.ADMIN) {
-            throw new RuntimeException("Only Owners and Admins can invite new members");
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only Owners and Admins can invite new members");
+        }
+
+        FamilyRole role = FamilyRole.valueOf(request.getRole() != null ? request.getRole() : "MEMBER");
+        if (role == FamilyRole.OWNER) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot invite a member as OWNER");
         }
 
         // Thay vì add trực tiếp, tạo lời mời
-        com.fpm2025.user_auth_service.entity.FamilyInvitationEntity invitation = com.fpm2025.user_auth_service.entity.FamilyInvitationEntity.builder()
+        FamilyInvitationEntity invitation = FamilyInvitationEntity.builder()
                 .family(family)
                 .inviterId(inviterId)
                 .inviteeEmail(request.getEmail())
-                .role(FamilyRole.valueOf(request.getRole() != null ? request.getRole() : "MEMBER"))
+                .role(role)
                 .status("PENDING")
                 .build();
         
@@ -110,16 +118,13 @@ public class FamilyServiceImpl implements FamilyService {
 
     @Override
     @Transactional
-    public void acceptInvitation(Long invitationId, String userEmail) {
-        com.fpm2025.user_auth_service.entity.FamilyInvitationEntity invitation = familyInvitationRepository.findByIdAndInviteeEmail(invitationId, userEmail)
-                .orElseThrow(() -> new RuntimeException("Invitation not found or not for you"));
-        
-        if (!"PENDING".equals(invitation.getStatus())) {
-            throw new RuntimeException("Invitation is already " + invitation.getStatus());
-        }
+    public void acceptInvitation(Long invitationId, Long userId) {
+        UserEntity user = findUser(userId);
+        FamilyInvitationEntity invitation = findPendingInvitation(invitationId, user);
 
-        UserEntity user = userRepository.findByEmail(userEmail)
-                .orElseThrow(() -> new RuntimeException("User not found. Please register first."));
+        if (familyMemberRepository.existsByFamilyIdAndUserId(invitation.getFamily().getId(), userId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "You are already a member of this family");
+        }
 
         // Add to family
         FamilyMemberEntity newMember = FamilyMemberEntity.builder()
@@ -128,29 +133,55 @@ public class FamilyServiceImpl implements FamilyService {
                 .role(invitation.getRole())
                 .joinedAt(LocalDateTime.now())
                 .build();
-        
+
         familyMemberRepository.save(newMember);
 
-        // Update invitation status
-        invitation.setStatus("ACCEPTED");
-        invitation.setRespondedAt(LocalDateTime.now());
-        familyInvitationRepository.save(invitation);
+        respond(invitation, "ACCEPTED");
     }
 
     @Override
     @Transactional
-    public void rejectInvitation(Long invitationId, String userEmail) {
-        com.fpm2025.user_auth_service.entity.FamilyInvitationEntity invitation = familyInvitationRepository.findByIdAndInviteeEmail(invitationId, userEmail)
-                .orElseThrow(() -> new RuntimeException("Invitation not found or not for you"));
-        
-        invitation.setStatus("REJECTED");
-        invitation.setRespondedAt(LocalDateTime.now());
-        familyInvitationRepository.save(invitation);
+    public void rejectInvitation(Long invitationId, Long userId) {
+        respond(findPendingInvitation(invitationId, findUser(userId)), "REJECTED");
     }
 
     @Override
-    public List<com.fpm2025.user_auth_service.entity.FamilyInvitationEntity> getUserInvitations(String userEmail) {
-        return familyInvitationRepository.findByInviteeEmailAndStatus(userEmail, "PENDING");
+    @Transactional(readOnly = true)
+    public List<FamilyInvitationResponse> getUserInvitations(Long userId) {
+        return familyInvitationRepository.findByInviteeEmailAndStatus(findUser(userId).getEmail(), "PENDING").stream()
+                .map(i -> FamilyInvitationResponse.builder()
+                        .id(i.getId())
+                        .familyId(i.getFamily().getId())
+                        .familyName(i.getFamily().getName())
+                        .inviterId(i.getInviterId())
+                        .inviteeEmail(i.getInviteeEmail())
+                        .role(i.getRole().name())
+                        .status(i.getStatus())
+                        .createdAt(i.getCreatedAt())
+                        .build())
+                .collect(Collectors.toList());
+    }
+
+    private UserEntity findUser(Long userId) {
+        return userRepository.findById(userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+    }
+
+    // Email lay tu tai khoan dang dang nhap, khong lay tu request
+    private FamilyInvitationEntity findPendingInvitation(Long invitationId, UserEntity user) {
+        FamilyInvitationEntity invitation = familyInvitationRepository
+                .findByIdAndInviteeEmail(invitationId, user.getEmail())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Invitation not found"));
+        if (!"PENDING".equals(invitation.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Invitation is already " + invitation.getStatus());
+        }
+        return invitation;
+    }
+
+    private void respond(FamilyInvitationEntity invitation, String status) {
+        invitation.setStatus(status);
+        invitation.setRespondedAt(LocalDateTime.now());
+        familyInvitationRepository.save(invitation);
     }
 
     @Override

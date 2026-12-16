@@ -95,7 +95,8 @@ class AuthRepository(
     suspend fun logout() {
         // BR-AUTH-06: bao server dua token vao blacklist truoc khi xoa tren may.
         // Loi mang khong chan dang xuat (token van het han sau 1 gio).
-        runCatching { authService.logout() }
+        // Khong co refresh token thi gui chuoi rong: server thu hoi moi phien cua user.
+        runCatching { authService.logout(RefreshTokenRequest(tokenManager.getRefreshToken().first().orEmpty())) }
             .onFailure { Log.w("AuthRepository", "Logout API failed: ${it.message}") }
         tokenManager.clearToken()
     }

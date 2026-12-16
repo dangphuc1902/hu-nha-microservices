@@ -19,3 +19,10 @@ eureka:
 # Avoid port conflicts during tests
 server:
   port: 0
+
+app:
+  cors:
+    allowed-origins: http://localhost:3000
+
+jwt:
+  secret: "test-secret-key-at-least-512-bits-long-for-the-hmac-sha-512-algorithm-used-here"
