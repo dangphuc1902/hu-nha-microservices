@@ -13,17 +13,19 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.kafka.core.KafkaTemplate;
 import com.fpm2025.grpc.protocol.WalletGrpcServiceGrpc;
 import com.fpm2025.grpc.protocol.UpdateBalanceRequest;
-import com.fpm2025.grpc.protocol.WalletResponse;
-import com.fpm2025.grpc.protocol.Money;
 import com.fpm2025.grpc.protocol.WalletAccessRequest;
 import com.fpm2025.grpc.protocol.WalletAccessResponse;
+import com.fpm2025.grpc.support.ProtoMoney;
+import io.grpc.StatusRuntimeException;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -64,25 +66,8 @@ public class TransactionService {
         // Chi chu vi hoac nguoi duoc chia se quyen ghi moi duoc tao giao dich (chong IDOR)
         requireWalletWriteAccess(request.getWalletId(), userId);
 
-        try {
-            Money money = Money.newBuilder()
-                    .setAmount(request.getAmount().doubleValue())
-                    .setCurrency(request.getCurrency())
-                    .build();
-
-            UpdateBalanceRequest balanceRequest = UpdateBalanceRequest.newBuilder()
-                    .setWalletId(request.getWalletId())
-                    .setAmount(money)
-                    .setOperation(request.getType() == CategoryType.EXPENSE ? "SUBTRACT" : "ADD")
-                    .setDescription(request.getDescription() != null ? request.getDescription() : "")
-                    .build();
-
-            WalletResponse walletResponse = walletGrpcStub.updateBalance(balanceRequest);
-            log.info("gRPC: Balance updated successfully for wallet: {}", walletResponse.getId());
-        } catch (Exception e) {
-            log.error("gRPC: Failed to update balance in Wallet Service", e);
-            throw new RuntimeException("Failed to update wallet balance: " + e.getMessage());
-        }
+        BigDecimal balanceChange = signedAmount(request.getType(), request.getAmount());
+        changeWalletBalance(request.getWalletId(), balanceChange, request.getCurrency(), request.getDescription());
 
         TransactionEntity entity = TransactionEntity.builder()
                 .userId(userId)
@@ -101,11 +86,9 @@ public class TransactionService {
 
         TransactionEntity saved;
         try {
-            saved = transactionRepository.save(entity);
+            saved = transactionRepository.saveAndFlush(entity);
         } catch (RuntimeException e) {
-            // So du da bi tru/cong o wallet-service: bu tru lai de khong lech so du
-            log.error("Save transaction failed, compensating wallet balance for wallet {}", request.getWalletId(), e);
-            revertWalletBalance(entity);
+            compensate(request.getWalletId(), balanceChange, request.getCurrency(), e);
             throw e;
         }
 
@@ -117,7 +100,7 @@ public class TransactionService {
 
     public TransactionResponse getTransaction(Long userId, Long transactionId) {
         TransactionEntity entity = transactionRepository.findByIdAndUserId(transactionId, userId)
-                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Transaction not found"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Transaction not found"));
         return mapToResponse(entity);
     }
 
@@ -169,20 +152,16 @@ public class TransactionService {
         log.info("Updating transaction {} for user {}", transactionId, userId);
 
         TransactionEntity entity = transactionRepository.findByIdAndUserId(transactionId, userId)
-                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Transaction not found"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Transaction not found"));
 
-        boolean balanceChanged = (request.getAmount() != null && !request.getAmount().equals(entity.getAmount()))
-                || (request.getType() != null && request.getType() != entity.getType());
-
-        if (balanceChanged) {
-            revertWalletBalance(entity);
-            applyWalletBalance(
-                    entity.getWalletId(),
-                    request.getAmount() != null ? request.getAmount() : entity.getAmount(),
-                    request.getType() != null ? request.getType() : entity.getType(),
-                    request.getCurrency() != null ? request.getCurrency() : entity.getCurrency(),
-                    "Update transaction #" + transactionId);
-        }
+        // Chi goi wallet-service mot lan voi phan chenh lech. Hoan so cu roi tru so moi bang hai loi goi
+        // thi loi o giua se lam lech so du.
+        BigDecimal balanceChange = signedAmount(
+                request.getType() != null ? request.getType() : entity.getType(),
+                request.getAmount() != null ? request.getAmount() : entity.getAmount())
+                .subtract(signedAmount(entity.getType(), entity.getAmount()));
+        String currency = request.getCurrency() != null ? request.getCurrency() : entity.getCurrency();
+        changeWalletBalance(entity.getWalletId(), balanceChange, currency, "Update transaction #" + transactionId);
 
         if (request.getAmount() != null)          entity.setAmount(request.getAmount());
         if (request.getCurrency() != null)         entity.setCurrency(request.getCurrency());
@@ -194,7 +173,13 @@ public class TransactionService {
         if (request.getLocation() != null)         entity.setLocation(request.getLocation());
         if (request.getIsRecurring() != null)      entity.setIsRecurring(request.getIsRecurring());
 
-        TransactionEntity updated = transactionRepository.save(entity);
+        TransactionEntity updated;
+        try {
+            updated = transactionRepository.saveAndFlush(entity);
+        } catch (RuntimeException e) {
+            compensate(entity.getWalletId(), balanceChange, currency, e);
+            throw e;
+        }
         publishKafkaEvent("transaction.updated", userId, updated);
 
         return mapToResponse(updated);
@@ -205,10 +190,17 @@ public class TransactionService {
         log.info("Deleting transaction {} for user {}", transactionId, userId);
 
         TransactionEntity entity = transactionRepository.findByIdAndUserId(transactionId, userId)
-                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Transaction not found"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Transaction not found"));
 
-        revertWalletBalance(entity);
-        transactionRepository.delete(entity);
+        BigDecimal balanceChange = signedAmount(entity.getType(), entity.getAmount()).negate();
+        changeWalletBalance(entity.getWalletId(), balanceChange, entity.getCurrency(), "Delete transaction #" + transactionId);
+        try {
+            transactionRepository.delete(entity);
+            transactionRepository.flush();
+        } catch (RuntimeException e) {
+            compensate(entity.getWalletId(), balanceChange, entity.getCurrency(), e);
+            throw e;
+        }
 
         try {
             kafkaTemplate.send("transaction.deleted", String.valueOf(userId),
@@ -223,7 +215,7 @@ public class TransactionService {
             Long userId, Long transactionId, org.springframework.web.multipart.MultipartFile file) {
         
         transactionRepository.findByIdAndUserId(transactionId, userId)
-                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Transaction not found"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Transaction not found"));
 
         String fileUrl = "https://fpm-storage.local/uploads/" + System.currentTimeMillis() + "_" + file.getOriginalFilename();
         
@@ -242,10 +234,10 @@ public class TransactionService {
     @Transactional
     public void deleteAttachment(Long userId, Long transactionId, Long attachmentId) {
         transactionRepository.findByIdAndUserId(transactionId, userId)
-                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Transaction not found"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Transaction not found"));
         var attachment = attachmentRepository.findById(attachmentId)
                 .filter(a -> transactionId.equals(a.getTransactionId()))
-                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Attachment not found"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Attachment not found"));
         attachmentRepository.delete(attachment);
     }
 
@@ -261,42 +253,41 @@ public class TransactionService {
         }
     }
 
-    private void revertWalletBalance(TransactionEntity entity) {
-        String revertOp = entity.getType() == CategoryType.EXPENSE ? "ADD" : "SUBTRACT";
+    /** Anh huong cua giao dich len so du: chi tieu la so am, con lai la so duong. */
+    private static BigDecimal signedAmount(CategoryType type, BigDecimal amount) {
+        return type == CategoryType.EXPENSE ? amount.negate() : amount;
+    }
+
+    /** Cong (so duong) hoac tru (so am) so du vi. Loi thi nem exception de giao dich khong duoc luu. */
+    private void changeWalletBalance(Long walletId, BigDecimal change, String currency, String description) {
+        if (change.signum() == 0) {
+            return;
+        }
         try {
-            Money money = Money.newBuilder()
-                    .setAmount(entity.getAmount().doubleValue())
-                    .setCurrency(entity.getCurrency())
-                    .build();
-            UpdateBalanceRequest req = UpdateBalanceRequest.newBuilder()
-                    .setWalletId(entity.getWalletId())
-                    .setAmount(money)
-                    .setOperation(revertOp)
-                    .setDescription("Revert transaction #" + entity.getId())
-                    .build();
-            walletGrpcStub.updateBalance(req);
-        } catch (Exception e) {
-            log.error("gRPC: Failed to revert wallet balance", e);
+            walletGrpcStub.updateBalance(UpdateBalanceRequest.newBuilder()
+                    .setWalletId(walletId)
+                    .setAmount(ProtoMoney.of(change.abs(), currency))
+                    .setOperation(change.signum() > 0 ? "ADD" : "SUBTRACT")
+                    .setDescription(description != null ? description : "")
+                    .build());
+        } catch (StatusRuntimeException e) {
+            log.error("gRPC: Failed to update balance of wallet {}: {}", walletId, e.getStatus());
+            throw switch (e.getStatus().getCode()) {
+                case FAILED_PRECONDITION -> new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Insufficient wallet balance");
+                case NOT_FOUND -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Wallet not found");
+                default -> new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Cannot update wallet balance");
+            };
         }
     }
 
-    private void applyWalletBalance(Long walletId, java.math.BigDecimal amount,
-                                     CategoryType type, String currency, String desc) {
-        String op = type == CategoryType.EXPENSE ? "SUBTRACT" : "ADD";
+    /** So du da doi o wallet-service nhung luu giao dich loi: doi nguoc lai de khong lech. */
+    private void compensate(Long walletId, BigDecimal change, String currency, RuntimeException cause) {
+        log.error("Save transaction failed, compensating wallet balance for wallet {}", walletId, cause);
         try {
-            Money money = Money.newBuilder()
-                    .setAmount(amount.doubleValue())
-                    .setCurrency(currency)
-                    .build();
-            UpdateBalanceRequest req = UpdateBalanceRequest.newBuilder()
-                    .setWalletId(walletId)
-                    .setAmount(money)
-                    .setOperation(op)
-                    .setDescription(desc)
-                    .build();
-            walletGrpcStub.updateBalance(req);
-        } catch (Exception e) {
-            log.error("gRPC: Failed to apply wallet balance", e);
+            changeWalletBalance(walletId, change.negate(), currency, "Compensate failed transaction");
+        } catch (RuntimeException e) {
+            log.error("COMPENSATION FAILED: wallet {} is off by {}, needs manual fix", walletId, change, e);
+            cause.addSuppressed(e);
         }
     }
 

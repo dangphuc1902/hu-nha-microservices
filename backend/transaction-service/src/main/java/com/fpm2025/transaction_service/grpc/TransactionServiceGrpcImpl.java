@@ -1,8 +1,8 @@
 package com.fpm2025.transaction_service.grpc;
 
-import com.fpm2025.grpc.protocol.Money;
 import com.fpm2025.grpc.protocol.PageResponse;
 import com.fpm2025.grpc.protocol.*;
+import com.fpm2025.grpc.support.ProtoMoney;
 import com.fpm2025.domain.dto.request.TransactionRequest;
 import com.fpm2025.domain.dto.response.TransactionResponse;
 import com.fpm2025.domain.enums.CategoryType;
@@ -138,7 +138,7 @@ public class TransactionServiceGrpcImpl extends TransactionGrpcServiceGrpc.Trans
         try {
             TransactionRequest dto = new TransactionRequest();
             dto.setWalletId(request.getWalletId());
-            dto.setAmount(BigDecimal.valueOf(request.getAmount().getAmount()));
+            dto.setAmount(ProtoMoney.toBigDecimal(request.getAmount()));
             dto.setCurrency(request.getAmount().getCurrency());
             dto.setType(CategoryType.valueOf(request.getType().toUpperCase()));
             dto.setDescription(request.getDescription());
@@ -181,10 +181,7 @@ public class TransactionServiceGrpcImpl extends TransactionGrpcServiceGrpc.Trans
                     .count();
 
             SpendingResponse response = SpendingResponse.newBuilder()
-                    .setTotalAmount(Money.newBuilder()
-                            .setAmount(total.doubleValue())
-                            .setCurrency("VND")
-                    .build())
+                    .setTotalAmount(ProtoMoney.of(total, "VND"))
                     .setTransactionCount((int) expenseCount)
                     .build();
 
@@ -201,10 +198,7 @@ public class TransactionServiceGrpcImpl extends TransactionGrpcServiceGrpc.Trans
                 .setId(e.getId() != null ? e.getId() : 0L)
                 .setWalletId(e.getWalletId() != null ? e.getWalletId() : 0L)
                 .setUserId(e.getUserId() != null ? e.getUserId() : 0L)
-                .setAmount(Money.newBuilder()
-                        .setAmount(e.getAmount() != null ? e.getAmount().doubleValue() : 0.0)
-                        .setCurrency(e.getCurrency() != null ? e.getCurrency() : "VND")
-                        .build())
+                .setAmount(ProtoMoney.of(e.getAmount(), e.getCurrency()))
                 .setType(e.getType() != null ? e.getType().name() : "")
                 .setDescription(e.getDescription() != null ? e.getDescription() : "")
                 .setCategoryId(e.getCategoryId() != null ? e.getCategoryId() : 0L)
@@ -221,10 +215,7 @@ public class TransactionServiceGrpcImpl extends TransactionGrpcServiceGrpc.Trans
                 .setId(r.getId() != null ? r.getId() : 0L)
                 .setWalletId(r.getWalletId() != null ? r.getWalletId() : 0L)
                 .setUserId(r.getUserId() != null ? r.getUserId() : 0L)
-                .setAmount(Money.newBuilder()
-                        .setAmount(r.getAmount() != null ? r.getAmount().doubleValue() : 0.0)
-                        .setCurrency(r.getCurrency() != null ? r.getCurrency() : "VND")
-                        .build())
+                .setAmount(ProtoMoney.of(r.getAmount(), r.getCurrency()))
                 .setType(r.getType() != null ? r.getType().name() : "")
                 .setDescription(r.getDescription() != null ? r.getDescription() : "")
                 .setCategoryId(r.getCategoryId() != null ? r.getCategoryId() : 0L)

@@ -2,6 +2,7 @@ package com.fpm2025.domain.dto.request;
 
 import com.fpm2025.domain.enums.CategoryType;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -27,6 +28,7 @@ public class TransactionRequest implements Serializable {
 
     @NotNull(message = "Amount is required")
     @DecimalMin(value = "0.01", message = "Amount must be greater than 0")
+    @Digits(integer = 13, fraction = 2, message = "Amount must have at most 2 decimal places")
     private BigDecimal amount;
 
     @Builder.Default

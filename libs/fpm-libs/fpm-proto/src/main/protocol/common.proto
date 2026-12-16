@@ -14,9 +14,12 @@ message ResponseStatus {
   string code = 3;
 }
 
+// So tien la chuoi thap phan (vd "150000.50"), khong dung double vi double lam sai so le.
+// Trong Java dung ProtoMoney de doi qua lai voi BigDecimal.
 message Money {
-  double amount = 1;
+  reserved 1; // double amount (cu)
   string currency = 2;
+  string amount = 3;
 }
 
 message PageRequest {

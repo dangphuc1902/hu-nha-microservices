@@ -1,6 +1,7 @@
 package com.fpm_2025.reportingservice.service;
 
 import com.fpm2025.grpc.protocol.*;
+import com.fpm2025.grpc.support.ProtoMoney;
 import com.fpm_2025.reportingservice.domain.TransactionData;
 import lombok.extern.slf4j.Slf4j;
 import net.devh.boot.grpc.client.inject.GrpcClient;
@@ -54,7 +55,7 @@ public class TransactionGrpcClient {
                         .walletName("")   // không có trong proto — có thể bổ sung sau
                         .categoryName(t.getCategoryName())
                         .type(t.getType())
-                        .amount(java.math.BigDecimal.valueOf(t.getAmount().getAmount()))
+                        .amount(ProtoMoney.toBigDecimal(t.getAmount()))
                         .note(t.getNote())
                         .transactionDate(t.getTransactionDate().isEmpty()
                                 ? null
@@ -94,7 +95,7 @@ public class TransactionGrpcClient {
                         .walletId(t.getWalletId())
                         .categoryName(t.getCategoryName())
                         .type(t.getType())
-                        .amount(java.math.BigDecimal.valueOf(t.getAmount().getAmount()))
+                        .amount(ProtoMoney.toBigDecimal(t.getAmount()))
                         .note(t.getNote())
                         .transactionDate(t.getTransactionDate().isEmpty()
                                 ? null
@@ -123,7 +124,7 @@ public class TransactionGrpcClient {
                     .build();
 
             SpendingResponse response = stub.getTotalSpending(req);
-            return java.math.BigDecimal.valueOf(response.getTotalAmount().getAmount());
+            return ProtoMoney.toBigDecimal(response.getTotalAmount());
         } catch (Exception e) {
             log.error("[gRPC] getTotalSpending failed: {}", e.getMessage());
             return java.math.BigDecimal.ZERO;

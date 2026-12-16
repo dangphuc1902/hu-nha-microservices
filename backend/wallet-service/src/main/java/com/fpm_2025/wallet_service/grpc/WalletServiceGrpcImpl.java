@@ -1,9 +1,11 @@
 package com.fpm_2025.wallet_service.grpc;
 
-import com.fpm2025.grpc.protocol.Money;
 import com.fpm2025.grpc.protocol.*;
+import com.fpm2025.grpc.support.ProtoMoney;
 import com.fpm_2025.wallet_service.entity.WalletEntity;
 import com.fpm_2025.wallet_service.repository.WalletRepository;
+import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
 import io.grpc.stub.StreamObserver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -26,12 +28,12 @@ public class WalletServiceGrpcImpl extends WalletGrpcServiceGrpc.WalletGrpcServi
         log.info("gRPC: getWalletById called for walletId: {}", request.getWalletId());
         try {
             WalletEntity wallet = walletRepository.findById(request.getWalletId())
-                    .orElseThrow(() -> new RuntimeException("Wallet not found"));
+                    .orElseThrow(() -> walletNotFound());
             responseObserver.onNext(mapToGrpcWallet(wallet));
             responseObserver.onCompleted();
         } catch (Exception e) {
             log.error("gRPC: getWalletById failed", e);
-            responseObserver.onError(e);
+            responseObserver.onError(toStatus(e));
         }
     }
 
@@ -58,7 +60,7 @@ public class WalletServiceGrpcImpl extends WalletGrpcServiceGrpc.WalletGrpcServi
             responseObserver.onCompleted();
         } catch (Exception e) {
             log.error("gRPC: getWalletsByUserId failed", e);
-            responseObserver.onError(e);
+            responseObserver.onError(toStatus(e));
         }
     }
 
@@ -68,20 +70,23 @@ public class WalletServiceGrpcImpl extends WalletGrpcServiceGrpc.WalletGrpcServi
         log.info("gRPC: updateBalance called for walletId: {} with operation: {}", request.getWalletId(), request.getOperation());
         try {
             WalletEntity wallet = walletRepository.findByIdForUpdate(request.getWalletId())
-                    .orElseThrow(() -> new RuntimeException("Wallet not found"));
+                    .orElseThrow(() -> walletNotFound());
 
-            double amountToChange = request.getAmount().getAmount();
-            BigDecimal change = BigDecimal.valueOf(amountToChange);
+            BigDecimal amount = ProtoMoney.toBigDecimal(request.getAmount());
+            if (amount.signum() < 0) {
+                throw new IllegalArgumentException("Amount must not be negative");
+            }
 
-            if ("SUBTRACT".equalsIgnoreCase(request.getOperation())) {
-                if (wallet.getBalance().compareTo(change) < 0) {
-                    throw new RuntimeException("Insufficient balance");
+            switch (request.getOperation().toUpperCase()) {
+                case "SUBTRACT" -> {
+                    if (wallet.getBalance().compareTo(amount) < 0) {
+                        throw Status.FAILED_PRECONDITION.withDescription("Insufficient balance").asRuntimeException();
+                    }
+                    wallet.setBalance(wallet.getBalance().subtract(amount));
                 }
-                wallet.setBalance(wallet.getBalance().subtract(change));
-            } else if ("ADD".equalsIgnoreCase(request.getOperation())) {
-                wallet.setBalance(wallet.getBalance().add(change));
-            } else if ("SET".equalsIgnoreCase(request.getOperation())) {
-                wallet.setBalance(change);
+                case "ADD" -> wallet.setBalance(wallet.getBalance().add(amount));
+                case "SET" -> wallet.setBalance(amount);
+                default -> throw new IllegalArgumentException("Unknown operation: " + request.getOperation());
             }
 
             WalletEntity updatedWallet = walletRepository.save(wallet);
@@ -90,7 +95,7 @@ public class WalletServiceGrpcImpl extends WalletGrpcServiceGrpc.WalletGrpcServi
             responseObserver.onCompleted();
         } catch (Exception e) {
             log.error("gRPC: updateBalance failed", e);
-            responseObserver.onError(e);
+            responseObserver.onError(toStatus(e));
         }
     }
 
@@ -129,7 +134,7 @@ public class WalletServiceGrpcImpl extends WalletGrpcServiceGrpc.WalletGrpcServi
             responseObserver.onCompleted();
         } catch (Exception e) {
             log.error("gRPC: validateWalletAccess failed", e);
-            responseObserver.onError(e);
+            responseObserver.onError(toStatus(e));
         }
     }
 
@@ -137,16 +142,15 @@ public class WalletServiceGrpcImpl extends WalletGrpcServiceGrpc.WalletGrpcServi
     public void checkSufficientBalance(BalanceCheckRequest request, StreamObserver<BalanceCheckResponse> responseObserver) {
         try {
             WalletEntity wallet = walletRepository.findById(request.getWalletId())
-                    .orElseThrow(() -> new RuntimeException("Wallet not found"));
+                    .orElseThrow(() -> walletNotFound());
 
-            double requiredAmount = request.getAmount().getAmount();
-            BigDecimal required = BigDecimal.valueOf(requiredAmount);
+            BigDecimal required = ProtoMoney.toBigDecimal(request.getAmount());
             
             boolean sufficient = wallet.getBalance().compareTo(required) >= 0;
 
             BalanceCheckResponse response = BalanceCheckResponse.newBuilder()
                     .setSufficient(sufficient)
-                    .setCurrentBalance(Money.newBuilder().setAmount(wallet.getBalance().doubleValue()).setCurrency(wallet.getCurrency() != null ? wallet.getCurrency() : "VND").build())
+                    .setCurrentBalance(ProtoMoney.of(wallet.getBalance(), wallet.getCurrency()))
                     .setRequiredAmount(request.getAmount())
                     .build();
 
@@ -154,8 +158,23 @@ public class WalletServiceGrpcImpl extends WalletGrpcServiceGrpc.WalletGrpcServi
             responseObserver.onCompleted();
         } catch (Exception e) {
             log.error("gRPC: checkSufficientBalance failed", e);
-            responseObserver.onError(e);
+            responseObserver.onError(toStatus(e));
         }
+    }
+
+    private static StatusRuntimeException walletNotFound() {
+        return Status.NOT_FOUND.withDescription("Wallet not found").asRuntimeException();
+    }
+
+    // Tra ma loi ro rang de ben goi phan biet duoc loi nghiep vu va loi he thong
+    private static StatusRuntimeException toStatus(Exception e) {
+        if (e instanceof StatusRuntimeException status) {
+            return status;
+        }
+        Status status = e instanceof IllegalArgumentException
+                ? Status.INVALID_ARGUMENT.withDescription(e.getMessage())
+                : Status.INTERNAL.withDescription("Internal error");
+        return status.asRuntimeException();
     }
 
     private WalletResponse mapToGrpcWallet(WalletEntity entity) {
@@ -164,7 +183,7 @@ public class WalletServiceGrpcImpl extends WalletGrpcServiceGrpc.WalletGrpcServi
                 .setUserId(entity.getUserId() != null ? entity.getUserId() : 0)
                 .setName(entity.getName() == null ? "" : entity.getName())
                 .setType(entity.getType() != null ? entity.getType().name() : "")
-                .setBalance(Money.newBuilder().setAmount(entity.getBalance() != null ? entity.getBalance().doubleValue() : 0.0).setCurrency(entity.getCurrency() != null ? entity.getCurrency() : "VND").build())
+                .setBalance(ProtoMoney.of(entity.getBalance(), entity.getCurrency()))
                 .setIcon(entity.getIcon() != null ? entity.getIcon() : "")
                 .setIsActive(entity.getIsActive() != null ? entity.getIsActive() : false)
                 .build();
