@@ -29,6 +29,8 @@ certbot/
 
 # ===== Build output =====
 target/
+.flattened-pom.xml
+.factorypath
 build/
 out/
 .gradle/
