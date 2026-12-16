@@ -1,57 +1,28 @@
-# Phân tích việc sử dụng gRPC trong Hệ thống FPM 2025 Backend
+# gRPC giữa các service
 
-Dựa vào việc rà soát toàn bộ source code và các file `.proto` trong module `fpm-proto` (`libs/fpm-libs/fpm-proto`), dưới đây là báo cáo về cách giao tiếp gRPC được thiết kế và ứng dụng trong dự án hiện tại.
+Client gọi hệ thống bằng REST qua gateway. Giữa các service, những lời gọi cần trả lời ngay dùng gRPC. Toàn bộ file `.proto` nằm ở `libs/fpm-libs/fpm-proto/src/main/protocol`, sinh ra package `com.fpm2025.grpc.protocol`.
 
-## 1. Kiến trúc Tổ chức gRPC
-Thay vì định nghĩa `.proto` rải rác ở từng service, toàn bộ các interface gRPC (Protocol Buffers) được khai báo tập trung trong thư viện module dùng chung là **`fpm-libs/fpm-proto`**. 
-- Các services giao tiếp với nhau qua module `fpm-grpc` (đóng vai trò cấu hình beans và auto-config cho gRPC Server/Client).
-- 100% các file proto được quy định compile ra package `com.fpm2025.protocol.*`.
+## Đang dùng
 
-## 2. Các Service gRPC được định nghĩa (gRPC Contracts)
+| Service gRPC | Nơi cài đặt | Bên gọi | Mục đích |
+|---|---|---|---|
+| `WalletGrpcService` | `wallet-service` | `transaction-service` | `ValidateWalletAccess` kiểm tra quyền ghi trên ví, `UpdateBalance` cộng hoặc trừ số dư có khoá dòng |
+| `TransactionGrpcService` | `transaction-service` | `reporting-service` | Lấy giao dịch theo khoảng ngày và tổng chi để làm báo cáo |
+| `UserGrpcService` | `user-auth-service` | `wallet-service` | Kiểm tra user có thuộc gia đình không trước khi cho xem ví chung |
 
-Hệ thống định nghĩa tổng cộng 5 gRPC Services tương ứng với các domain:
+`sharing.proto` và `category.proto` mới là bản thiết kế, chưa có service nào cài đặt. Gateway tự kiểm tra JWT và danh sách chặn trong Redis, không gọi gRPC.
 
-### 2.1. WalletGrpcService (`wallet.proto`)
-Được implement tại `wallet-service`. Cung cấp dữ liệu về Ví cho các microservice khác.
-- **Tính năng / RPCs**:
-  - `GetWalletById`: Lấy thông tin cơ bản một ví.
-  - `GetWalletsByUserId`: Trả về danh sách tất cả các ví của một user.
-  - `UpdateBalance`: Thực hiện cộng/trừ tiền vào số dư của ví an toàn khi Transaction Service xử lý.
-  - `ValidateWalletAccess`: Xác thực quyền truy cập đối với một Ví (bao gồm cả phân quyền Shared Wallet cho Family).
-  - `CheckSufficientBalance`: Kiểm tra ví có đủ tiền thực hiện giao dịch không.
+## Tiền
 
-### 2.2. TransactionGrpcService (`transaction.proto`)
-Cung cấp dữ liệu giao dịch cho hệ thống (đặc biệt là Báo Cáo - Reporting).
-- **Tính năng / RPCs**:
-  - `GetTransactionById`, `GetTransactionsByWallet`, `GetTransactionsByUser`.
-  - `GetTransactionsByDateRange`: Dùng nhiều nhất bởi Reporting Service để xuất biểu đồ thu chi.
-  - `CreateTransaction`: Tạo giao dịch mới thông qua gRPC (dành cho Notification/OCR Service gọi sang tự động).
-  - `GetTotalSpending`: Tính toán tổng chi tiêu.
+`Money.amount` là chuỗi thập phân (ví dụ `"150000.50"`), không phải `double`, vì `double` không biểu diễn chính xác được phần lẻ. `ProtoMoney` trong `fpm-proto` đổi qua lại với `BigDecimal` và từ chối chuỗi rỗng hoặc không phải số.
 
-### 2.3. SharingGrpcService (`sharing.proto`)
-Quản lý quyền chia sẻ ví và Family.
-- **Tính năng / RPCs**:
-  - `GetFamilyById`, `GetUserFamilies`.
-  - `CheckFamilyMembership`: Dùng khi Wallet Service check user có nằm trong family hay không trước khi xét quyền.
-  - `GetSharedWallets`: Lấy danh sách Wallet ID mà Family đó sở hữu.
+## Lỗi của `UpdateBalance`
 
-### 2.4. UserGrpcService (`user.proto`)
-Được implement tại `user-auth-service`.
-- **Tính năng / RPCs**:
-  - `GetUserById`, `GetUsersByIds`, `CheckUserExists`: Xác minh user phía Reporting / Wallet.
-  - `ValidateToken`: Dùng bởi `api-gateway` để xác thực JWT Token hợp lệ trước khi cho đi sâu vào Gateway.
-  - `GetFamilyMembers`: Trả về danh sách user ID.
+| Mã gRPC | Khi nào | `transaction-service` trả cho client |
+|---|---|---|
+| `NOT_FOUND` | Không có ví | 404 |
+| `FAILED_PRECONDITION` | Số dư không đủ | 422 |
+| `INVALID_ARGUMENT` | Số tiền âm, sai định dạng, hoặc phép toán lạ | 503 |
+| Mã khác | Lỗi hệ thống, mất kết nối | 503 |
 
-### 2.5. CategoryGrpcService (`category.proto`)
-Quản lý Categorize & Budget.
-- **Tính năng / RPCs**:
-  - `GetCategoryById`, `GetCategoriesByType`, `GetCategoryTree`.
-  - `AutoCategorize`: Input Text -> Trả về mảng category phù hợp (VD: OCR quét ra "Highland" -> "Cà phê & Đồ uống").
-  - `CheckBudgetStatus`: Check ngân sách trước khi Transaction Service trừ tiền.
-
-## 3. Tổng Kết Use-Case gRPC Điển Hình
-Trong FPM, **REST API** dùng cho giao tiếp **Client -> Server**. Còn lại **gRPC** được dùng nội bộ **Server -> Server (Microservices)**:
-1. **API Gateway -> User-Auth**: Xác minh Token qua gRPC (Siêu nhanh, tránh delay).
-2. **Transaction -> Wallet**: Gọi khối `UpdateBalance` sang Wallet, đảm bảo ACID cho ví.
-3. **Reporting -> (Tất cả)**: Gọi gRPC đa luồng sang Wallet, Transaction, Category để compile báo cáo tài chính ngay lập tức.
-4. **OCR/Notification -> Transaction**: Máy học & Hook trigger tạo giao dịch tốc độ cao không qua REST để tránh HTTP overhead.
+Số dư đổi không được thì giao dịch không được lưu. Ngược lại, số dư đã đổi mà lưu giao dịch lỗi thì `transaction-service` gọi lại `UpdateBalance` để bù. Nếu chính lời gọi bù cũng lỗi thì số dư bị lệch và phải sửa tay theo log; cách triệt để là outbox hoặc saga, xem mục 9.2 của [phần 2](kien-truc-2-giao-tiep-va-du-lieu.md).

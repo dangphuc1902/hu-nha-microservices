@@ -65,10 +65,11 @@ users (*) ────── (*) families  [qua family_members]
 CREATE TABLE refresh_tokens (
     id          BIGINT AUTO_INCREMENT PRIMARY KEY,
     user_id     BIGINT NOT NULL,
-    token       VARCHAR(500) NOT NULL UNIQUE,
+    token       VARCHAR(500) NOT NULL UNIQUE,  -- SHA-256, không lưu token gốc
     device_info VARCHAR(255),            -- "Android 13, Samsung Galaxy S24"
     expires_at  TIMESTAMP NOT NULL,
     created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    revoked     BOOLEAN NOT NULL DEFAULT FALSE,  -- TRUE sau khi dùng hoặc đăng xuất
 
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
@@ -215,7 +216,7 @@ CREATE TABLE wallets (
 ```sql
 CREATE TABLE categories (
     id          BIGINT AUTO_INCREMENT PRIMARY KEY,
-    user_id     BIGINT NOT NULL,                   -- NULL = system category (mặc định)
+    user_id     BIGINT,                            -- NULL = danh mục hệ thống, ai cũng thấy, không ai xoá được
     name        VARCHAR(100) NOT NULL,
     type        VARCHAR(20) NOT NULL,              -- INCOME | EXPENSE
     icon        VARCHAR(50),
@@ -266,7 +267,7 @@ wallets
         │
         └─── * wallet_permissions (wallet_id)
                   ├── user_id
-                  └── permission_level (OWNER|WRITE|READ)
+                  └── permission_level (READ_ONLY|READ_WRITE|FULL_ACCESS|OWNER)
 
 categories
 ├── id (PK)

@@ -361,8 +361,7 @@ public class WalletEntity {
 
 | Cache Key | TTL | Dữ liệu | Service |
 |-----------|-----|---------|---------|
-| `refresh:token:{userId}` | 7 ngày | Refresh token string | user-auth |
-| `blacklist:token:{hash}` | Remaining token life | Marker (logout) | user-auth |
+| `blacklist:token:{hash}` | Thời gian còn lại của token | Đánh dấu đã logout | user-auth ghi, gateway đọc |
 | `report:monthly:{userId}:{year}:{month}` | **5 phút** | Monthly summary | reporting |
 | `dashboard:{userId}` | **5 phút** | Dashboard data | reporting |
 | `rate:limit:{userId}` | 1 giây (window) | Request count | gateway |
@@ -407,7 +406,6 @@ public class WalletEntity {
 | 3 | **gRPC không có TLS** | 🟡 THẤP | `negotiation-type: plaintext` — chấp nhận trong Docker network, phải có TLS khi production |
 | 4 | **Config Server không có auth** | 🟠 TRUNG BÌNH | Cổng 8888 hiện chỉ bind `127.0.0.1` và config không chứa secret, nhưng service nào trong mạng Docker cũng đọc được. **Fix:** Thêm Spring Security basic auth |
 | 5 | **Không có Distributed Tracing** | 🟡 THẤP | Không trace request qua nhiều services. **Fix:** Zipkin/Jaeger + Micrometer |
-| 6 | **Bug: `(int) userId` cast** | 🔴 BUG | `UserGrpcServiceImpl.java`: `findById((int) userId)` overflow nếu userId > 2,147,483,647. **Fix:** Đổi sang `Long` |
 
 ---
 

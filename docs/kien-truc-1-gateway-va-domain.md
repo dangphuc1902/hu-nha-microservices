@@ -251,25 +251,25 @@ resilience4j.ratelimiter:
 ### 3.1 Cấu trúc JWT trong FPM
 
 ```
-eyJhbGciOiJIUzI1NiJ9   .   eyJ1c2VySWQiOjEyMzQ1...   .   SflKxwRJSMeKKF2QT...
+eyJhbGciOiJIUzUxMiJ9   .   eyJ1c2VySWQiOjEyMzQ1...   .   SflKxwRJSMeKKF2QT...
       │                              │                               │
    Header                        Payload                        Signature
- (algorithm: HS256)         (decoded content):              (HMAC SHA-256 of
+ (algorithm: HS512)         (decoded content):              (HMAC SHA-512 of
                              {                               Header + Payload
                                "userId": 12345,             using secret key)
                                "email": "u@mail.com",
-                               "role": "USER",
+                               "type": "ACCESS",
                                "iat": 1715000000,    ← issued at (thời điểm tạo)
                                "exp": 1715086400     ← expiration (hết hạn sau 24h)
                              }
 ```
 
-> 💡 **HS256 (HMAC SHA-256)** — Thuật toán ký JWT dùng **một secret key duy nhất** cho cả việc ký và verify. Đơn giản nhưng cần bảo mật secret cẩn thận. Alternative là RS256 (dùng private/public key pair).
+> 💡 **HS512 (HMAC SHA-512)** — Thuật toán ký JWT dùng **một secret key duy nhất** cho cả việc ký và verify. Đơn giản nhưng cần bảo mật secret cẩn thận. Alternative là RS256 (dùng private/public key pair).
 
 **Token lifecycle:**
 - **Access Token**: Hết hạn sau **24 giờ**
-- **Refresh Token**: Hết hạn sau **7 ngày**, lưu trong Redis
-- **Blacklist**: Logout → token lưu vào Redis với TTL = thời gian còn lại, key: `blacklist:token:{hash}`
+- **Refresh Token**: Chuỗi ngẫu nhiên, hết hạn sau **7 ngày**, dùng **một lần**. Bảng `refresh_tokens` chỉ lưu hash SHA-256. Token đã dùng mà bị gửi lại thì mọi phiên của user bị thu hồi
+- **Blacklist**: Logout → lưu hash SHA-256 của access token vào Redis với TTL = thời gian còn lại, key: `blacklist:token:{hash}`. Gateway kiểm tra ở mỗi request; không hỏi được Redis thì trả 503
 
 ---
 
@@ -287,11 +287,11 @@ sequenceDiagram
     C->>GW: Request + "Authorization: Bearer eyJ..."
 
     Note over GW: ═══ LAYER 1: Gateway JWT Check ═══
+    GW->>GW: Verify chữ ký JWT bằng secret key
+    GW->>GW: Kiểm tra expiration và type = ACCESS
     GW->>REDIS: Token bị blacklist chưa? (logout rồi chưa?)
     REDIS-->>GW: Chưa blacklist ✓
-    GW->>GW: Verify chữ ký JWT bằng secret key
-    GW->>GW: Kiểm tra expiration
-    GW->>GW: Extract userId=12345, email, role
+    GW->>GW: Extract userId=12345, email
     GW->>SVC: Forward request + header X-User-Id: 12345
 
     Note over SVC: ═══ LAYER 2: Service-level Check ═══
@@ -312,7 +312,9 @@ sequenceDiagram
 |------|-------------|
 | `/api/v1/auth/login` | Cần gọi trước khi có token |
 | `/api/v1/auth/register` | Người dùng mới chưa có token |
-| `/actuator/**` | Health check cho Docker/Load balancer |
+| `/api/v1/auth/google` | Đăng nhập bằng Google ID token |
+| `/api/v1/auth/refresh` | Đổi refresh token lấy cặp token mới khi access token đã hết hạn |
+| `/actuator/health`, `/actuator/info` | Health check cho Docker/Load balancer |
 | `/swagger-ui/**`, `/v3/api-docs/**` | API documentation (dev only) |
 | `/fallback` | Circuit breaker redirect nội bộ |
 
@@ -325,6 +327,7 @@ sequenceDiagram
     participant App as 📱 Android App
     participant GW as 🔀 Gateway
     participant AUTH as 👤 user-auth-service
+    participant WALLET as 👛 wallet-service
     participant DB as 🗄️ MySQL
     participant REDIS as ⚡ Redis
 
@@ -336,15 +339,27 @@ sequenceDiagram
     DB-->>AUTH: UserEntity {hashedPassword: "$2a$10$..."}
     AUTH->>AUTH: BCrypt.verify(rawPassword, hashedPassword)
     AUTH->>AUTH: Generate JWT (24h) + RefreshToken (7d)
-    AUTH->>REDIS: SETEX refresh:token:12345 604800 {refreshToken}
-    AUTH-->>App: {accessToken, refreshToken, user}
+    AUTH->>DB: INSERT refresh_tokens (SHA-256 của refreshToken)
+    AUTH-->>App: {token, refreshToken, user, expiresIn}
 
     Note over App,REDIS: ═══ Step 2: Authenticated API Call ═══
     App->>GW: GET /api/v1/wallets + "Bearer eyJ..."
-    GW->>REDIS: GET blacklist:token:{hash} → null (chưa logout)
     GW->>GW: Verify JWT → userId=12345
-    GW->>AUTH: Forward + X-User-Id: 12345
-    AUTH-->>App: Wallets data của user 12345
+    GW->>REDIS: EXISTS blacklist:token:{hash} → 0 (chưa logout)
+    GW->>WALLET: Forward + X-User-Id: 12345
+    WALLET-->>App: Wallets data của user 12345
+
+    Note over App,REDIS: ═══ Step 3: Refresh (access token hết hạn) ═══
+    App->>GW: POST /api/v1/auth/refresh {refreshToken}
+    GW->>AUTH: Forward request
+    AUTH->>DB: Đánh dấu token cũ revoked, lưu hash token mới
+    AUTH-->>App: {token, refreshToken, user, expiresIn}
+
+    Note over App,REDIS: ═══ Step 4: Logout ═══
+    App->>GW: POST /api/v1/auth/logout {refreshToken}
+    GW->>AUTH: Forward request
+    AUTH->>DB: Thu hồi refresh token
+    AUTH->>REDIS: SET blacklist:token:{hash} (TTL = thời gian còn lại)
 ```
 
 > 💡 **BCrypt** — Thuật toán hash password một chiều với "salt" (chuỗi ngẫu nhiên). Không thể reverse để lấy lại password gốc. `"$2a$10$..."` — `10` là "cost factor" (số vòng hash = 2^10 = 1024 iterations), càng cao càng chậm → khó brute-force.
